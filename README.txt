@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.4.0
+StudySync demo extension — Chrome or Edge  v1.5.0
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,22 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.5.0:
+- Delete all: after a confirmation that shows the count, removes every
+  saved task, hides the demo plan, and clears the timer, due alarms,
+  and done state. If any of those tasks had been sent to calendars, a
+  bulk Remove from calendars panel offers one Apple cancellation .ics
+  and Google/Outlook links, with the titles listed.
+- Help (? in the header): short instructions for adding tasks, the
+  timer, deleting, calendars, export/import, auto-expiry, and reload.
+- Tasks can only be added with a due time or study start in the
+  future. Import .ics skips past events and tells you how many.
+- Saved tasks are removed automatically when their due time passes,
+  or when the study block ends if there is no due time. This runs
+  when the popup opens, on a timer while it is open, and in the
+  background if the popup is closed. Demo tasks are left alone.
+  Calendar copies are not changed.
 
 What's new in 1.4.0:
 - Export to Apple, Export to Outlook, and Export to Google each

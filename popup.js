@@ -48,6 +48,8 @@ let hiddenDemoIds = [];
 let doneDemoIds = [];
 let lastSavedId = null;
 let pendingDeleteId = null;
+let pendingBulk = null;
+let writingStorage = false;
 let activeTaskId = "demo-queue-1";
 let celebratedTaskId = null;
 const DEFAULT_DUE_CHIP = "Calc HW #1 · 11:59pm";
@@ -126,6 +128,31 @@ function eventWindow(t) {
     return { start: new Date(end.getTime() - mins * 60 * 1000), end };
   }
   return null;
+}
+
+function taskExpiryMs(t) {
+  if (!t) return null;
+  if (t.due) {
+    const due = parseLocal(t.due);
+    return due ? due.getTime() : null;
+  }
+  const win = eventWindow(t);
+  return win ? win.end.getTime() : null;
+}
+
+function isExpiredTask(t, now) {
+  const exp = taskExpiryMs(t);
+  return exp != null && exp <= (now || Date.now());
+}
+
+function toLocalInputValue(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function refreshDateMins() {
+  const min = toLocalInputValue(new Date());
+  if ($("taskDue")) $("taskDue").min = min;
+  if ($("taskStart")) $("taskStart").min = min;
 }
 
 function agendaTimeLabel(t) {
@@ -432,10 +459,11 @@ function setTimerToTask(id, { disarm = true, resetClock = true } = {}) {
 }
 
 function afterPlanChanged(removedId) {
-  const hit = removedId && (removedId === activeTaskId || removedId === celebratedTaskId);
+  const removed = [].concat(removedId || []).filter(Boolean);
+  const hit = removed.some((id) => id === activeTaskId || id === celebratedTaskId);
   if (hit || (activeTaskId && !taskStillOnPlan(activeTaskId))) {
     clearCelebrations();
-    setTimerToTask(pickNextIncomplete(removedId), { disarm: true, resetClock: true });
+    setTimerToTask(pickNextIncomplete(removed[0]), { disarm: true, resetClock: true });
   }
 }
 
@@ -627,7 +655,12 @@ async function loadTasks() {
 }
 
 async function persistTasks() {
-  await chrome.storage.local.set({ userTasks, hiddenDemoIds, doneDemoIds });
+  writingStorage = true;
+  try {
+    await chrome.storage.local.set({ userTasks, hiddenDemoIds, doneDemoIds });
+  } finally {
+    writingStorage = false;
+  }
   chrome.runtime.sendMessage({ type: "syncDueReminders" });
   renderAgenda();
   renderQueue();
@@ -658,6 +691,7 @@ function resetForm(clearSaved) {
   $("addTaskForm").reset();
   $("taskEst").value = "50";
   $("taskPriority").value = "med";
+  refreshDateMins();
   showFormError("");
   if (clearSaved) {
     lastSavedId = null;
@@ -667,6 +701,7 @@ function resetForm(clearSaved) {
 
 function openForm() {
   closeRemovePanel(false);
+  refreshDateMins();
   $("addTaskForm").classList.remove("hidden");
   $("taskTitle").focus();
 }
@@ -697,6 +732,15 @@ function validate(fields) {
   }
   if (fields.due && !parseLocal(fields.due)) return "The due date and time is not valid.";
   if (fields.studyStart && !parseLocal(fields.studyStart)) return "The study start date and time is not valid.";
+  const now = Date.now();
+  if (fields.due) {
+    const due = parseLocal(fields.due);
+    if (due && due.getTime() <= now) return "Due date and time must be in the future.";
+  }
+  if (fields.studyStart) {
+    const start = parseLocal(fields.studyStart);
+    if (start && start.getTime() <= now) return "Study start must be in the future.";
+  }
   if (fields.due && fields.studyStart) {
     const due = parseLocal(fields.due);
     const start = parseLocal(fields.studyStart);
@@ -751,7 +795,10 @@ async function onSaveTask(ev) {
 
 function closeRemovePanel(clearPending) {
   $("removePanel").classList.add("hidden");
-  if (clearPending) pendingDeleteId = null;
+  if (clearPending) {
+    pendingDeleteId = null;
+    pendingBulk = null;
+  }
 }
 
 async function finishLocalDelete(id) {
@@ -808,20 +855,31 @@ async function onDeleteTask(id, kind) {
   await finishLocalDelete(id);
 }
 
-function onRemoveFromCalendar(cal, id) {
+function tasksForCalendarRemove(cal, id) {
+  const key = cal === "outlook-work" ? "outlookWork" : cal;
+  if (pendingBulk && pendingBulk.length) {
+    return pendingBulk.filter((t) => t.sentTo && t.sentTo[key]);
+  }
   const t = findTask(id) || (pendingDeleteId && findTask(pendingDeleteId));
-  if (!t) return;
+  return t ? [t] : [];
+}
+
+function onRemoveFromCalendar(cal, id) {
+  const list = tasksForCalendarRemove(cal, id);
+  if (!list.length) return;
   if (cal === "apple") {
-    const ev = cancelVevent(t);
-    if (!ev) {
-      showFormError("This task has no calendar time, so a cancellation file can’t be built.");
+    const events = list.map(cancelVevent).filter(Boolean);
+    if (!events.length) {
+      showFormError("These tasks have no calendar time, so a cancellation file can’t be built.");
       return;
     }
-    downloadIcs(icsFilename(t.title, "StudySync-cancel"), icsCalendar([ev], "CANCEL"));
+    const name = list.length === 1 ? list[0].title : "tasks";
+    downloadIcs(icsFilename(name, "StudySync-cancel"), icsCalendar(events, "CANCEL"));
     return;
   }
   if (cal === "google") {
-    openCalendarTab(googleSearchUrl(t));
+    if (list.length === 1) openCalendarTab(googleSearchUrl(list[0]));
+    else openCalendarTab("https://calendar.google.com/calendar/r/search");
     return;
   }
   if (cal === "outlook") {
@@ -832,6 +890,103 @@ function onRemoveFromCalendar(cal, id) {
     openCalendarTab(outlookCalendarViewUrl("outlook.office.com"));
     return;
   }
+}
+
+function visibleDemoCount() {
+  const ids = [...agenda, ...queue].map((item) => item.id);
+  return new Set(ids.filter((id) => !hiddenDemoIds.includes(id))).size;
+}
+
+function hideAllDemos() {
+  hiddenDemoIds = [...new Set([...agenda.map((a) => a.id), ...queue.map((q) => q.id)])];
+  doneDemoIds = [];
+}
+
+async function deleteAllLocal() {
+  const ids = userTasks.map((t) => t.id);
+  chrome.runtime.sendMessage({ type: "clearAllDue" });
+  userTasks = [];
+  hideAllDemos();
+  lastSavedId = null;
+  $("savedActions").classList.add("hidden");
+  closeRemovePanel(true);
+  clearCelebrations();
+  await persistTasks();
+  afterPlanChanged(ids);
+}
+
+function openBulkRemovePanel(tasks) {
+  pendingBulk = tasks;
+  pendingDeleteId = null;
+  closeForm();
+  const n = tasks.length;
+  $("removeTitle").textContent = `${n} of these tasks were added to calendars.`;
+  $("removeSearchHint").textContent = "Titles: " + tasks.map((t) => eventTitle(t)).join("; ");
+  const keys = [];
+  for (const key of Object.keys(SENT_LABELS)) {
+    if (tasks.some((t) => t.sentTo && t.sentTo[key])) keys.push(key);
+  }
+  $("removeButtons").innerHTML = keys.map((k) => {
+    const label = k === "apple"
+      ? "Download Apple cancellation (.ics)"
+      : k === "google"
+        ? "Find in Google Calendar"
+        : k === "outlookWork"
+          ? "Open Outlook for work (JHU)"
+          : "Open Outlook Calendar";
+    return `<button type="button" class="ghost cal-btn" data-remove-cal="${esc(k)}">${esc(label)}</button>`;
+  }).join("");
+  $("removePanel").classList.remove("hidden");
+  if ($("removePanel").scrollIntoView) $("removePanel").scrollIntoView({ block: "nearest" });
+}
+
+async function onDeleteAll() {
+  const n = userTasks.length;
+  const demos = visibleDemoCount();
+  if (!n && !demos) {
+    showFormError("There are no tasks to delete.");
+    return;
+  }
+  const msg = n
+    ? `Delete all ${n} saved task${n === 1 ? "" : "s"}${demos ? " and hide the demo plan" : ""}?`
+    : "Hide all demo tasks?";
+  if (!confirm(msg)) return;
+  const sent = userTasks.filter((t) => sentKeys(t).length);
+  if (sent.length) {
+    openBulkRemovePanel(sent.slice());
+    return;
+  }
+  await deleteAllLocal();
+}
+
+async function finishPendingDelete() {
+  if (pendingBulk) {
+    await deleteAllLocal();
+    return;
+  }
+  if (pendingDeleteId) await finishLocalDelete(pendingDeleteId);
+}
+
+async function sweepExpiredTasks() {
+  const expired = userTasks.filter((t) => isExpiredTask(t));
+  if (!expired.length) return 0;
+  const ids = expired.map((t) => t.id);
+  userTasks = userTasks.filter((t) => !isExpiredTask(t));
+  for (const id of ids) chrome.runtime.sendMessage({ type: "clearDue", id });
+  if (ids.includes(lastSavedId)) {
+    lastSavedId = null;
+    $("savedActions").classList.add("hidden");
+  }
+  await persistTasks();
+  afterPlanChanged(ids);
+  return ids.length;
+}
+
+function toggleHelp(open) {
+  const panel = $("helpPanel");
+  if (!panel) return;
+  const show = open == null ? panel.classList.contains("hidden") : open;
+  panel.classList.toggle("hidden", !show);
 }
 
 async function markSentTo(t, key) {
@@ -1018,10 +1173,16 @@ async function importIcsFile(file) {
   }
   const existing = new Set(userTasks.map((t) => taskUid(t)));
   let added = 0;
-  let skipped = 0;
+  let skippedDup = 0;
+  let skippedPast = 0;
+  const now = Date.now();
   for (const item of incoming) {
     if (existing.has(item.uid)) {
-      skipped += 1;
+      skippedDup += 1;
+      continue;
+    }
+    if (isExpiredTask(item, now)) {
+      skippedPast += 1;
       continue;
     }
     existing.add(item.uid);
@@ -1042,9 +1203,12 @@ async function importIcsFile(file) {
     added += 1;
   }
   await persistTasks();
-  msg.textContent = added
-    ? `Imported ${added} task${added === 1 ? "" : "s"}${skipped ? `, skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}` : ""}.`
-    : `No new tasks. ${skipped} already in StudySync.`;
+  const bits = [];
+  if (added) bits.push(`Imported ${added} task${added === 1 ? "" : "s"}`);
+  else bits.push("No new tasks");
+  if (skippedPast) bits.push(`skipped ${skippedPast} in the past`);
+  if (skippedDup) bits.push(`skipped ${skippedDup} duplicate${skippedDup === 1 ? "" : "s"}`);
+  msg.textContent = bits.join(", ") + ".";
 }
 
 async function restoreDemoTasks() {
@@ -1128,6 +1292,9 @@ $("addTaskBtn").addEventListener("click", () => {
   if ($("addTaskForm").classList.contains("hidden")) openForm();
   else closeForm();
 });
+$("deleteAllBtn").addEventListener("click", onDeleteAll);
+$("helpBtn").addEventListener("click", () => toggleHelp());
+$("closeHelpBtn").addEventListener("click", () => toggleHelp(false));
 $("cancelTaskBtn").addEventListener("click", closeForm);
 $("addTaskForm").addEventListener("submit", onSaveTask);
 $("exportAppleBtn").addEventListener("click", () => exportTo("apple"));
@@ -1139,7 +1306,7 @@ $("importIcs").addEventListener("change", (ev) => {
 });
 $("addAnotherBtn").addEventListener("click", () => resetForm(true));
 $("restoreDemoBtn").addEventListener("click", restoreDemoTasks);
-$("finishDeleteBtn").addEventListener("click", () => pendingDeleteId && finishLocalDelete(pendingDeleteId));
+$("finishDeleteBtn").addEventListener("click", () => finishPendingDelete());
 $("cancelDeleteBtn").addEventListener("click", () => closeRemovePanel(true));
 $("savedOutlookBtn").addEventListener("click", () => lastSavedId && onCalendarClick("outlook", lastSavedId));
 $("savedGoogleBtn").addEventListener("click", () => lastSavedId && onCalendarClick("google", lastSavedId));
@@ -1173,7 +1340,7 @@ updateRestoreLink();
 paint();
 setInterval(paint, 1000);
 tick = setInterval(onTick, 1000);
-loadTasks().then(() => {
+function applyLoadedPlan() {
   renderAgenda();
   renderQueue();
   updateRestoreLink();
@@ -1183,4 +1350,30 @@ loadTasks().then(() => {
     setTimerToTask(activeTaskId, { disarm: false, resetClock: false });
   }
   updateDueChip();
+  refreshDateMins();
+}
+
+loadTasks().then(async () => {
+  await sweepExpiredTasks();
+  applyLoadedPlan();
 });
+
+setInterval(() => {
+  sweepExpiredTasks();
+  refreshDateMins();
+}, 15000);
+
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || writingStorage || !changes.userTasks) return;
+    const next = changes.userTasks.newValue;
+    if (!Array.isArray(next)) return;
+    const prevIds = userTasks.map((t) => t.id).sort().join(",");
+    const nextIds = next.map((t) => t.id).sort().join(",");
+    userTasks = next;
+    if (prevIds !== nextIds) {
+      applyLoadedPlan();
+      afterPlanChanged();
+    }
+  });
+}

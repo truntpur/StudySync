@@ -15,8 +15,28 @@
         <p class="sub">JHU · Fall 2026 · Eastern</p>
       </div>
     </div>
-    <div class="due-chip" id="dueChip">Calc HW #1 · 11:59pm</div>
+    <div class="header-actions">
+      <button type="button" id="helpBtn" class="help-btn" aria-label="Help" title="Help">?</button>
+      <div class="due-chip" id="dueChip">Calc HW #1 · 11:59pm</div>
+    </div>
   </header>
+
+  <aside id="helpPanel" class="help-panel hidden">
+    <div class="help-top">
+      <h3>StudySync help</h3>
+      <button type="button" id="closeHelpBtn" class="ghost">Close</button>
+    </div>
+    <div class="help-body">
+      <p><strong>Add a task.</strong> Use + Add task. Title is required. Due time and study start must be in the future. Estimated minutes defaults to 50.</p>
+      <p><strong>Timer and Mark done.</strong> Start runs a 50-minute session with a 10-minute break. Pause anytime. Mark done completes the current task and moves the timer to the next one, or shows an empty plan if that was the last.</p>
+      <p><strong>Delete and Delete all.</strong> The × on a task hides a demo item or deletes a saved task (after you confirm). Delete all clears every saved task and hides the demo plan, after a confirmation that shows the count. Restore demo tasks brings the sample plan back.</p>
+      <p><strong>Calendars.</strong> Add to Outlook, Google Calendar, or Apple Calendar sends one task. Outlook opens a draft you still Save. Google does the same. Apple downloads a .ics you open or double-click. If a task was sent to a calendar, deleting it offers a Remove from calendars panel. StudySync cannot delete calendar events for you; Google and Outlook need you to click Delete. An Apple cancellation file is often ignored, so you may need to search and delete it yourself.</p>
+      <p><strong>Export to Apple, Outlook, or Google.</strong> Each button downloads an .ics of every dated task and marks them as sent. Apple: open or double-click the file. Outlook: the calendar home opens (a direct upload link could not be verified) — click Add calendar, then Upload from file, and choose the .ics. Use the JHU/work link for outlook.office.com. Google: the Import/Export page opens — choose the file and click Import.</p>
+      <p><strong>Import .ics.</strong> Choose a StudySync export to load tasks back in. Events already present (same UID) and events in the past are skipped, and you’ll see those counts.</p>
+      <p><strong>Auto-expiry.</strong> A saved task is removed automatically when its due time passes, or when its study block ends if it has no due time. Demo tasks are not auto-removed. Copies already on your calendars are left in place; remove those there if you want them gone.</p>
+      <p><strong>Reload the extension.</strong> Open chrome://extensions or edge://extensions, turn on Developer mode, and click Reload on the StudySync card. Then open the popup again.</p>
+    </div>
+  </aside>
 
   <nav class="tabs" role="tablist">
     <button class="tab on" data-tab="today">Today</button>
@@ -26,6 +46,7 @@
 
   <div class="add-bar">
     <button type="button" id="addTaskBtn" class="primary add-btn">+ Add task</button>
+    <button type="button" id="deleteAllBtn" class="ghost danger-btn">Delete all</button>
   </div>
   <div class="export-bar">
     <button type="button" id="exportAppleBtn" class="ghost cal-btn">Export to Apple</button>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "StudySync",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Pull classes and due dates, then run a prioritized study plan with a pausable timer. Add your own tasks, export or import an .ics calendar, and send events to Outlook, Google Calendar, or Apple Calendar.",
   "action": {
     "default_popup": "popup.html",

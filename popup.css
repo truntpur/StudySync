@@ -159,3 +159,19 @@ footer {
 .import-row { display: flex; align-items: center; gap: 8px; padding: 0 14px 8px; }
 .import-label { font-size: 11px; font-weight: 700; color: var(--mute); cursor: pointer; }
 .import-label input[type="file"] { display: block; margin-top: 3px; font-size: 10px; color: var(--mute); width: 180px; }
+
+.header-actions { display: flex; align-items: center; gap: 8px; }
+.help-btn {
+  width: 24px; height: 24px; border-radius: 50%; padding: 0;
+  background: #21404c; color: var(--ink); font-size: 13px; font-weight: 800; line-height: 1;
+  flex: 0 0 auto;
+}
+.help-panel {
+  margin: 0 14px 12px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 12px 12px; max-height: 380px; overflow: auto;
+}
+.help-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.help-top h3 { font-size: 14px; letter-spacing: -0.02em; }
+.help-body p { color: var(--mute); font-size: 11px; margin: 0 0 8px; line-height: 1.45; }
+.help-body p:last-child { margin-bottom: 0; }
+.danger-btn { background: #3a1f22; color: #ffc9c2; border: 1px solid #6b3330; }
