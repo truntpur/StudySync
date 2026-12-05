@@ -220,7 +220,7 @@ function icsCalendar(events) {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//StudySync//StudySync 1.1//EN",
+    "PRODID:-//StudySync//StudySync 1.2//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     body,
@@ -246,14 +246,39 @@ function downloadIcs(filename, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function openCalendarTab(url) {
+  if (chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
+  else window.open(url, "_blank");
+}
+
 function openOutlook(t, host) {
   const url = outlookUrl(t, host);
   if (!url) {
     showFormError("Add a due date or study start so there is a calendar time to use.");
     return;
   }
-  if (chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
-  else window.open(url, "_blank");
+  openCalendarTab(url);
+}
+
+function googleCalendarUrl(t) {
+  const win = eventWindow(t);
+  if (!win) return null;
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${t.course ? t.course + " · " : ""}${t.title}`,
+    dates: `${toUtcIcs(win.start)}/${toUtcIcs(win.end)}`,
+    details: eventDescription(t),
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function openGoogle(t) {
+  const url = googleCalendarUrl(t);
+  if (!url) {
+    showFormError("Add a due date or study start so there is a calendar time to use.");
+    return;
+  }
+  openCalendarTab(url);
 }
 
 function addToApple(t) {
@@ -272,6 +297,7 @@ function findTask(id) {
 function calendarButtons(id) {
   return `<div class="cal-row">
     <button type="button" class="ghost cal-btn" data-cal="outlook" data-id="${esc(id)}">Add to Outlook</button>
+    <button type="button" class="ghost cal-btn" data-cal="google" data-id="${esc(id)}">Add to Google Calendar</button>
     <button type="button" class="ghost cal-btn" data-cal="apple" data-id="${esc(id)}">Add to Apple Calendar</button>
   </div>
   <button type="button" class="linkish" data-cal="outlook-work" data-id="${esc(id)}">or Outlook for work (JHU)</button>`;
@@ -512,6 +538,7 @@ async function onSaveTask(ev) {
   $("savedActions").classList.remove("hidden");
   const canCal = Boolean(eventWindow(saved));
   $("savedOutlookBtn").disabled = !canCal;
+  $("savedGoogleBtn").disabled = !canCal;
   $("savedAppleBtn").disabled = !canCal;
   $("savedOutlookWorkBtn").disabled = !canCal;
   if (!canCal) {
@@ -536,6 +563,7 @@ function onCalendarClick(cal, id) {
   if (!t) return;
   if (cal === "outlook") openOutlook(t, "outlook.live.com");
   else if (cal === "outlook-work") openOutlook(t, "outlook.office.com");
+  else if (cal === "google") openGoogle(t);
   else if (cal === "apple") addToApple(t);
 }
 
@@ -608,6 +636,7 @@ $("addTaskForm").addEventListener("submit", onSaveTask);
 $("exportAllBtn").addEventListener("click", exportAll);
 $("addAnotherBtn").addEventListener("click", () => resetForm(true));
 $("savedOutlookBtn").addEventListener("click", () => lastSavedId && onCalendarClick("outlook", lastSavedId));
+$("savedGoogleBtn").addEventListener("click", () => lastSavedId && onCalendarClick("google", lastSavedId));
 $("savedAppleBtn").addEventListener("click", () => lastSavedId && onCalendarClick("apple", lastSavedId));
 $("savedOutlookWorkBtn").addEventListener("click", () => lastSavedId && onCalendarClick("outlook-work", lastSavedId));
 

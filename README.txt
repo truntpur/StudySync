@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.1.0
+StudySync demo extension — Chrome or Edge  v1.2.0
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,10 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.2.0:
+- Add to Google Calendar: opens a prefilled Google Calendar event in a
+  new tab. Click Save in Google Calendar to add it.
 
 What's new in 1.1.0:
 - + Add task: save a study task (title, course, due date and time,
@@ -26,8 +30,9 @@ What's new in 1.1.0:
   already passed).
 
 Calendar times use your computer's local timezone (America/New_York
-on campus). Outlook only creates a draft — you still click Save.
-Apple Calendar adds the event only after you open the .ics file.
+on campus). Outlook and Google Calendar only create a draft — you
+still click Save. Apple Calendar adds the event only after you open
+the .ics file.
 
 If a study start is set, the calendar block runs from that start
 through start + estimated minutes. Otherwise the block ends at the
@@ -38,6 +43,7 @@ Demo script (~90 seconds):
 - Week: Thu–Sun from Canvas + Apple Calendar (Eastern)
 - Queue: priority scores (urgency-first until class ranks are set)
 - Mark done: short congratulations, Sunday stays open
-- Add task: save a task, then Add to Outlook or Add to Apple Calendar
+- Add task: save a task, then Add to Outlook, Google Calendar, or
+  Apple Calendar
 
 No account login required for the demo.
