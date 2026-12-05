@@ -76,3 +76,55 @@ footer {
   background: #1d3a32; border: 1px solid #2f6b5a; color: #d7f3e8;
   padding: 10px; border-radius: 10px; margin-bottom: 8px; font-size: 12px;
 }
+
+.add-bar { display: flex; gap: 6px; padding: 0 14px 10px; }
+.add-btn { flex: 1; }
+.hidden { display: none !important; }
+.task-form {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 6px 12px 12px; margin: 0 14px 12px;
+}
+.task-form label {
+  display: block; font-size: 11px; font-weight: 700; color: var(--mute);
+  margin: 8px 0 3px;
+}
+.task-form .req { color: var(--rose); }
+.task-form input, .task-form select {
+  width: 100%; background: #0c1a20; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px;
+  font: inherit;
+}
+.task-form input:focus, .task-form select:focus {
+  outline: 1px solid var(--accent); border-color: var(--accent);
+}
+.form-grid { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }
+.form-actions { display: flex; gap: 6px; margin-top: 10px; }
+.form-actions .primary { flex: 1; }
+.form-error { color: #ffc9c2; font-size: 11px; margin-top: 8px; }
+.fine.tight { margin: 4px 0 0; }
+.saved-actions { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.cal-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cal-btn { font-size: 10px; padding: 5px 8px; }
+.linkish {
+  display: inline-block; background: none; color: var(--mute);
+  font-size: 10px; font-weight: 600; padding: 6px 0 0; cursor: pointer;
+  text-decoration: underline; margin-right: 10px;
+}
+.icon-btn {
+  background: transparent; color: var(--mute); padding: 0 4px;
+  font-size: 16px; line-height: 1; border-radius: 6px;
+}
+.icon-btn:hover { color: var(--rose); }
+.agenda li.user-task, .q .item.user {
+  display: block;
+}
+.user-task-main {
+  display: grid; grid-template-columns: 72px 1fr auto; gap: 8px; align-items: start;
+}
+.q .item.user .user-task-main {
+  grid-template-columns: 28px 1fr auto;
+}
+.user-heading {
+  color: var(--mute); font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.05em; margin: 12px 0 6px;
+}

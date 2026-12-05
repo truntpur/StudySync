@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "StudySync",
-  "version": "1.0.0",
-  "description": "Pull classes and due dates, then run a prioritized study plan with a pausable timer.",
+  "version": "1.1.0",
+  "description": "Pull classes and due dates, then run a prioritized study plan with a pausable timer. Add your own tasks and send them to Outlook or Apple Calendar.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "StudySync",

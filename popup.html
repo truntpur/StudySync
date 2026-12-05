@@ -24,6 +24,64 @@
     <button class="tab" data-tab="queue">Queue</button>
   </nav>
 
+  <div class="add-bar">
+    <button type="button" id="addTaskBtn" class="primary add-btn">+ Add task</button>
+    <button type="button" id="exportAllBtn" class="ghost">Export all (.ics)</button>
+  </div>
+
+  <form id="addTaskForm" class="task-form hidden" autocomplete="off">
+    <label for="taskTitle">Title <span class="req">*</span></label>
+    <input id="taskTitle" name="title" type="text" maxlength="120" placeholder="e.g. Calc HW #3" required />
+
+    <label for="taskCourse">Course</label>
+    <select id="taskCourse" name="course">
+      <option value="Gateway JAVA">Gateway JAVA</option>
+      <option value="Calc III">Calc III</option>
+      <option value="Physics I">Physics I</option>
+      <option value="Physics Lab">Physics Lab</option>
+      <option value="FYS">FYS</option>
+      <option value="Alignment">Alignment</option>
+      <option value="Other">Other</option>
+    </select>
+
+    <div class="form-grid">
+      <div>
+        <label for="taskDue">Due date and time</label>
+        <input id="taskDue" name="due" type="datetime-local" />
+      </div>
+      <div>
+        <label for="taskEst">Est. minutes</label>
+        <input id="taskEst" name="est" type="number" min="5" max="480" step="5" value="50" />
+      </div>
+    </div>
+
+    <label for="taskPriority">Priority</label>
+    <select id="taskPriority" name="priority">
+      <option value="low">Low</option>
+      <option value="med" selected>Med</option>
+      <option value="high">High</option>
+    </select>
+    <p class="fine tight">Score uses the usual mix: class weight, grade impact (from this priority), urgency from the due date, and effort from estimated minutes.</p>
+
+    <label for="taskStart">Study start (optional calendar block)</label>
+    <input id="taskStart" name="start" type="datetime-local" />
+
+    <p class="form-error hidden" id="formError"></p>
+    <div class="form-actions">
+      <button type="submit" class="primary" id="saveTaskBtn">Save task</button>
+      <button type="button" id="cancelTaskBtn" class="ghost">Cancel</button>
+    </div>
+    <div id="savedActions" class="saved-actions hidden">
+      <p class="hint" id="savedMsg">Saved. Add it to a calendar:</p>
+      <div class="cal-row">
+        <button type="button" id="savedOutlookBtn" class="ghost cal-btn">Add to Outlook</button>
+        <button type="button" id="savedAppleBtn" class="ghost cal-btn">Add to Apple Calendar</button>
+      </div>
+      <button type="button" id="savedOutlookWorkBtn" class="linkish">or Outlook for work (JHU)</button>
+      <button type="button" id="addAnotherBtn" class="linkish">Add another task</button>
+    </div>
+  </form>
+
   <section id="today" class="panel on">
     <div class="timer-card">
       <p class="kicker" id="timerLabel">Next up · Calc III</p>
@@ -51,7 +109,7 @@
   </section>
 
   <footer>
-    <span>Demo · Canvas + Apple Calendar</span>
+    <span>Canvas + Outlook + Apple Calendar</span>
     <span id="clockNow"></span>
   </footer>
   <script src="popup.js"></script>
