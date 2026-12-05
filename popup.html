@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StudySync</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="mark">S</div>
+      <div>
+        <h1>StudySync</h1>
+        <p class="sub">JHU · Fall 2026 · Eastern</p>
+      </div>
+    </div>
+    <div class="due-chip" id="dueChip">Calc HW #1 · 11:59pm</div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="today">Today</button>
+    <button class="tab" data-tab="week">Week</button>
+    <button class="tab" data-tab="queue">Queue</button>
+  </nav>
+
+  <section id="today" class="panel on">
+    <div class="timer-card">
+      <p class="kicker" id="timerLabel">Next up · Calc III</p>
+      <h2 id="taskName">HW #1 · Review + §1.1</h2>
+      <div class="clock" id="clock">50:00</div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="controls">
+        <button id="startBtn" class="primary">Start 50 min</button>
+        <button id="pauseBtn" class="ghost" disabled>Pause</button>
+        <button id="doneBtn" class="ghost">Mark done</button>
+      </div>
+      <p class="hint" id="hint">3 sessions tonight, 10 min breaks. I won’t nag.</p>
+    </div>
+
+    <ol class="agenda" id="agenda"></ol>
+  </section>
+
+  <section id="week" class="panel">
+    <div id="weekList" class="week"></div>
+  </section>
+
+  <section id="queue" class="panel">
+    <p class="fine">Ranked by urgency this week — class weights are equal until you rank courses.</p>
+    <div id="queueList"></div>
+  </section>
+
+  <footer>
+    <span>Demo · Canvas + Apple Calendar</span>
+    <span id="clockNow"></span>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>
