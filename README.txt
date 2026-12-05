@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.2.0
+StudySync demo extension — Chrome or Edge  v1.3.0
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,30 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.3.0:
+- Delete any task, including the built-in demo items on Today and
+  Queue. Demo items are hidden (not destroyed); use "Restore demo
+  tasks" to bring them back. User-added tasks are removed from the
+  extension after you confirm.
+- If you had sent a task to a calendar, deleting it first opens a
+  "Remove from calendars" panel with one button per calendar:
+  - Apple Calendar: downloads a cancellation .ics that uses the same
+    UID, METHOD:CANCEL, STATUS:CANCELLED, and an incremented
+    SEQUENCE. Open the file to try to remove the event. This is
+    unreliable — Apple Calendar often ignores a cancel file for an
+    event you added by importing (or opening) a .ics, rather than
+    by accepting an emailed invitation. If the event is still there,
+    search in Calendar (Cmd+F) and delete it yourself.
+  - Google Calendar: opens a search for the event title. Open the
+    event and click Delete.
+  - Outlook: opens your Outlook Calendar (outlook.live.com, or
+    outlook.office.com if you used the JHU/work button). A calendar
+    search URL could not be verified, so the calendar view opens
+    instead — use the search box for the title, then click Delete.
+- Each user task keeps a stable UID in its .ics file. After you
+  click Add to Outlook, Google, or Apple, a small badge shows where
+  it was sent.
 
 What's new in 1.2.0:
 - Add to Google Calendar: opens a prefilled Google Calendar event in a
@@ -32,7 +56,8 @@ What's new in 1.1.0:
 Calendar times use your computer's local timezone (America/New_York
 on campus). Outlook and Google Calendar only create a draft — you
 still click Save. Apple Calendar adds the event only after you open
-the .ics file.
+the .ics file. StudySync has no calendar account access, so it
+cannot delete events for you.
 
 If a study start is set, the calendar block runs from that start
 through start + estimated minutes. Otherwise the block ends at the

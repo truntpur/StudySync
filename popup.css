@@ -128,3 +128,15 @@ footer {
   color: var(--mute); font-size: 11px; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.05em; margin: 12px 0 6px;
 }
+
+.restore-row { padding: 0 14px 8px; min-height: 0; }
+.restore-row:has(.hidden) { display: none; }
+.restore-row .linkish { padding-top: 0; }
+.agenda li .row-end { display: flex; align-items: center; gap: 4px; justify-self: end; }
+.q .item .row-end { display: flex; align-items: center; gap: 4px; }
+.cal-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.badge {
+  font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: #1a3f4a; color: var(--accent);
+}
+.task-form h3 { font-size: 14px; margin: 6px 0 4px; letter-spacing: -0.02em; }

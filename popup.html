@@ -28,6 +28,9 @@
     <button type="button" id="addTaskBtn" class="primary add-btn">+ Add task</button>
     <button type="button" id="exportAllBtn" class="ghost">Export all (.ics)</button>
   </div>
+  <p class="restore-row">
+    <button type="button" id="restoreDemoBtn" class="linkish hidden">Restore demo tasks</button>
+  </p>
 
   <form id="addTaskForm" class="task-form hidden" autocomplete="off">
     <label for="taskTitle">Title <span class="req">*</span></label>
@@ -82,6 +85,18 @@
       <button type="button" id="addAnotherBtn" class="linkish">Add another task</button>
     </div>
   </form>
+
+  <div id="removePanel" class="task-form hidden">
+    <h3>Remove from calendars</h3>
+    <p class="hint" id="removeTitle"></p>
+    <p class="fine" id="removeSearchHint"></p>
+    <div id="removeButtons" class="cal-row"></div>
+    <p class="fine tight" id="removeNote">StudySync can’t delete events for you. Google and Outlook will open so you can find the event and click Delete. For Apple Calendar, a cancellation file is downloaded — open it, but Calendar often ignores a cancel import, so you may still need to search and delete the event yourself.</p>
+    <div class="form-actions">
+      <button type="button" id="finishDeleteBtn" class="primary">Remove from StudySync</button>
+      <button type="button" id="cancelDeleteBtn" class="ghost">Keep the task</button>
+    </div>
+  </div>
 
   <section id="today" class="panel on">
     <div class="timer-card">

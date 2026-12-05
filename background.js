@@ -16,6 +16,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     });
   }
   if (msg.type === "syncDueReminders") syncDueReminders();
+  if (msg.type === "clearDue" && msg.id) chrome.alarms.clear("due:" + msg.id);
 });
 
 chrome.runtime.onInstalled.addListener(syncDueReminders);

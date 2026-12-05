@@ -2,12 +2,18 @@ const SESSION = 50 * 60;
 const BREAK = 10 * 60;
 const TZ = "America/New_York";
 const COURSES = ["Gateway JAVA", "Calc III", "Physics I", "Physics Lab", "FYS", "Alignment", "Other"];
+const SENT_LABELS = {
+  outlook: "Outlook",
+  outlookWork: "Outlook (JHU)",
+  google: "Google",
+  apple: "Apple",
+};
 const agenda = [
-  { t: "6:15–8:00", name: "Grok Bot Build Night", tag: "life" },
-  { t: "8:10–9:00", name: "Calc HW #1 session 1", tag: "study" },
-  { t: "9:00–9:10", name: "Break", tag: "open" },
-  { t: "9:10–10:00", name: "Calc HW #1 session 2", tag: "study" },
-  { t: "10:10–11:00", name: "Wrap + submit", tag: "due" },
+  { id: "demo-agenda-build-night", t: "6:15–8:00", name: "Grok Bot Build Night", tag: "life" },
+  { id: "demo-agenda-calc-1", t: "8:10–9:00", name: "Calc HW #1 session 1", tag: "study" },
+  { id: "demo-agenda-break", t: "9:00–9:10", name: "Break", tag: "open" },
+  { id: "demo-agenda-calc-2", t: "9:10–10:00", name: "Calc HW #1 session 2", tag: "study" },
+  { id: "demo-agenda-wrap", t: "10:10–11:00", name: "Wrap + submit", tag: "due" },
 ];
 const week = [
   { d: "Thu Sep 3", items: ["Build Night until 8", "Calc HW #1 · 11:59pm"] },
@@ -16,11 +22,11 @@ const week = [
   { d: "Sun Sep 6", items: ["Kept open · 3+ hour weekend block"] },
 ];
 const queue = [
-  { n: 1, name: "Calc HW #1", cls: "Calc III", due: "Tonight 11:59", score: "0.70" },
-  { n: 2, name: "Calc HW #2 §1.2", cls: "Calc III", due: "Sat 11:59", score: "0.65" },
-  { n: 3, name: "Physics HW 01", cls: "Physics I", due: "Sep 11 8am", score: "0.60" },
-  { n: 4, name: "Alignment 101 quiz", cls: "Alignment", due: "Wed 11:59", score: "0.59" },
-  { n: 5, name: "Building Safety quiz", cls: "Alignment", due: "Wed 11:59", score: "0.58" },
+  { id: "demo-queue-1", n: 1, name: "Calc HW #1", cls: "Calc III", due: "Tonight 11:59", score: "0.70" },
+  { id: "demo-queue-2", n: 2, name: "Calc HW #2 §1.2", cls: "Calc III", due: "Sat 11:59", score: "0.65" },
+  { id: "demo-queue-3", n: 3, name: "Physics HW 01", cls: "Physics I", due: "Sep 11 8am", score: "0.60" },
+  { id: "demo-queue-4", n: 4, name: "Alignment 101 quiz", cls: "Alignment", due: "Wed 11:59", score: "0.59" },
+  { id: "demo-queue-5", n: 5, name: "Building Safety quiz", cls: "Alignment", due: "Wed 11:59", score: "0.58" },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -38,7 +44,9 @@ let total = SESSION;
 let tick = null;
 let task = "HW #1 · Review + §1.1";
 let userTasks = [];
+let hiddenDemoIds = [];
 let lastSavedId = null;
+let pendingDeleteId = null;
 const DEFAULT_DUE_CHIP = "Calc HW #1 · 11:59pm";
 
 function pad(n) { return String(n).padStart(2, "0"); }
@@ -170,6 +178,10 @@ function foldIcsLine(line) {
   return lines.join("\r\n");
 }
 
+function eventTitle(t) {
+  return `${t.course ? t.course + " · " : ""}${t.title}`;
+}
+
 function eventDescription(t) {
   const parts = [`StudySync task`, `Course: ${t.course || "Other"}`];
   if (t.due) parts.push(`Due: ${formatDueLabel(t.due)}`);
@@ -178,13 +190,32 @@ function eventDescription(t) {
   return parts.join("\n");
 }
 
+function taskUid(t) {
+  return t.uid || `studysync-${t.id}@studysync.local`;
+}
+
+function taskSequence(t) {
+  const n = Number(t.sequence);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function sentKeys(t) {
+  return Object.keys(SENT_LABELS).filter((k) => t.sentTo && t.sentTo[k]);
+}
+
+function sentBadges(t) {
+  const keys = sentKeys(t);
+  if (!keys.length) return "";
+  return `<div class="cal-badges">${keys.map((k) => `<span class="badge">${esc(SENT_LABELS[k])}</span>`).join("")}</div>`;
+}
+
 function outlookUrl(t, host) {
   const win = eventWindow(t);
   if (!win) return null;
   const params = new URLSearchParams({
     path: "/calendar/action/compose",
     rru: "addevent",
-    subject: `${t.course ? t.course + " · " : ""}${t.title}`,
+    subject: eventTitle(t),
     startdt: toIsoLocal(win.start),
     enddt: toIsoLocal(win.end),
     body: eventDescription(t),
@@ -192,17 +223,39 @@ function outlookUrl(t, host) {
   return `https://${host}/calendar/0/deeplink/compose?${params.toString()}`;
 }
 
+function googleCalendarUrl(t) {
+  const win = eventWindow(t);
+  if (!win) return null;
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: eventTitle(t),
+    dates: `${toUtcIcs(win.start)}/${toUtcIcs(win.end)}`,
+    details: eventDescription(t),
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function googleSearchUrl(t) {
+  const params = new URLSearchParams({ q: eventTitle(t) });
+  return `https://calendar.google.com/calendar/r/search?${params.toString()}`;
+}
+
+function outlookCalendarViewUrl(host) {
+  return `https://${host}/calendar/0/`;
+}
+
 function vevent(t) {
   const win = eventWindow(t);
   if (!win) return "";
-  const uid = `studysync-${t.id}@studysync.local`;
-  const summary = `${t.course ? t.course + " · " : ""}${t.title}`;
+  const summary = eventTitle(t);
   const lines = [
     "BEGIN:VEVENT",
-    `UID:${uid}`,
+    `UID:${taskUid(t)}`,
     `DTSTAMP:${toUtcIcs(new Date())}`,
     `DTSTART:${toUtcIcs(win.start)}`,
     `DTEND:${toUtcIcs(win.end)}`,
+    `SEQUENCE:${taskSequence(t)}`,
+    "STATUS:CONFIRMED",
     foldIcsLine(`SUMMARY:${icsEscape(summary)}`),
     foldIcsLine(`DESCRIPTION:${icsEscape(eventDescription(t))}`),
     "BEGIN:VALARM",
@@ -215,23 +268,40 @@ function vevent(t) {
   return lines.join("\r\n");
 }
 
-function icsCalendar(events) {
+function cancelVevent(t) {
+  const win = eventWindow(t);
+  if (!win) return "";
+  const lines = [
+    "BEGIN:VEVENT",
+    `UID:${taskUid(t)}`,
+    `DTSTAMP:${toUtcIcs(new Date())}`,
+    `DTSTART:${toUtcIcs(win.start)}`,
+    `DTEND:${toUtcIcs(win.end)}`,
+    `SEQUENCE:${taskSequence(t) + 1}`,
+    "STATUS:CANCELLED",
+    foldIcsLine(`SUMMARY:${icsEscape(eventTitle(t))}`),
+    "END:VEVENT",
+  ];
+  return lines.join("\r\n");
+}
+
+function icsCalendar(events, method) {
   const body = events.filter(Boolean).join("\r\n");
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//StudySync//StudySync 1.2//EN",
+    "PRODID:-//StudySync//StudySync 1.3//EN",
     "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
+    `METHOD:${method || "PUBLISH"}`,
     body,
     "END:VCALENDAR",
     "",
   ].join("\r\n");
 }
 
-function icsFilename(title) {
+function icsFilename(title, prefix) {
   const base = String(title || "task").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-  return `StudySync-${base || "task"}.ics`;
+  return `${prefix || "StudySync"}-${base || "task"}.ics`;
 }
 
 function downloadIcs(filename, text) {
@@ -255,43 +325,38 @@ function openOutlook(t, host) {
   const url = outlookUrl(t, host);
   if (!url) {
     showFormError("Add a due date or study start so there is a calendar time to use.");
-    return;
+    return false;
   }
   openCalendarTab(url);
-}
-
-function googleCalendarUrl(t) {
-  const win = eventWindow(t);
-  if (!win) return null;
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: `${t.course ? t.course + " · " : ""}${t.title}`,
-    dates: `${toUtcIcs(win.start)}/${toUtcIcs(win.end)}`,
-    details: eventDescription(t),
-  });
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+  return true;
 }
 
 function openGoogle(t) {
   const url = googleCalendarUrl(t);
   if (!url) {
     showFormError("Add a due date or study start so there is a calendar time to use.");
-    return;
+    return false;
   }
   openCalendarTab(url);
+  return true;
 }
 
 function addToApple(t) {
   const ev = vevent(t);
   if (!ev) {
     showFormError("Add a due date or study start so there is a calendar time to use.");
-    return;
+    return false;
   }
-  downloadIcs(icsFilename(t.title), icsCalendar([ev]));
+  downloadIcs(icsFilename(t.title, "StudySync"), icsCalendar([ev], "PUBLISH"));
+  return true;
 }
 
 function findTask(id) {
   return userTasks.find((t) => t.id === id);
+}
+
+function deleteButton(id, kind) {
+  return `<button type="button" class="icon-btn delete-task" data-id="${esc(id)}" data-kind="${esc(kind)}" title="Delete task">×</button>`;
 }
 
 function calendarButtons(id) {
@@ -304,15 +369,15 @@ function calendarButtons(id) {
 }
 
 function renderAgenda() {
-  const demo = agenda.map((a) =>
-    `<li><span class="t">${esc(a.t)}</span><span>${esc(a.name)}</span><span class="tag ${esc(a.tag)}">${esc(a.tag)}</span></li>`
+  const demo = agenda.filter((a) => !hiddenDemoIds.includes(a.id)).map((a) =>
+    `<li><span class="t">${esc(a.t)}</span><span>${esc(a.name)}</span><span class="row-end"><span class="tag ${esc(a.tag)}">${esc(a.tag)}</span>${deleteButton(a.id, "demo")}</span></li>`
   ).join("");
   const mine = userTasks.map((t) =>
     `<li class="user-task" data-id="${esc(t.id)}">
       <div class="user-task-main">
         <span class="t">${esc(agendaTimeLabel(t))}</span>
-        <span><strong>${esc(t.title)}</strong><div class="fine">${esc(t.course)} · ${Number(t.estMinutes) || 50} min · ${esc(t.priority || "med")}</div></span>
-        <button type="button" class="icon-btn delete-task" data-id="${esc(t.id)}" title="Delete task">×</button>
+        <span><strong>${esc(t.title)}</strong><div class="fine">${esc(t.course)} · ${Number(t.estMinutes) || 50} min · ${esc(t.priority || "med")}</div>${sentBadges(t)}</span>
+        ${deleteButton(t.id, "user")}
       </div>
       ${calendarButtons(t.id)}
     </li>`
@@ -329,7 +394,7 @@ function renderWeek() {
 
 function renderQueue() {
   const combined = [
-    ...queue.map((q) => ({ ...q, user: false })),
+    ...queue.filter((q) => !hiddenDemoIds.includes(q.id)).map((q) => ({ ...q, user: false })),
     ...userTasks.map((t) => ({
       name: t.title,
       cls: t.course,
@@ -339,23 +404,30 @@ function renderQueue() {
       id: t.id,
       priority: t.priority,
       est: Number(t.estMinutes) || 50,
+      sentTo: t.sentTo,
     })),
   ].sort((a, b) => parseFloat(b.score) - parseFloat(a.score));
 
   $("queueList").className = "q";
   $("queueList").innerHTML = combined.map((q, i) => {
     if (!q.user) {
-      return `<div class="item"><div class="score">${esc(q.score)}</div><div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)}</div></div><div>#${i + 1}</div></div>`;
+      return `<div class="item"><div class="score">${esc(q.score)}</div><div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)}</div></div><span class="row-end"><span>#${i + 1}</span>${deleteButton(q.id, "demo")}</span></div>`;
     }
     return `<div class="item user" data-id="${esc(q.id)}">
       <div class="user-task-main">
         <div class="score">${esc(q.score)}</div>
-        <div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)} · ${esc(q.priority)} · ${q.est} min</div></div>
-        <button type="button" class="icon-btn delete-task" data-id="${esc(q.id)}" title="Delete task">×</button>
+        <div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)} · ${esc(q.priority)} · ${q.est} min</div>${sentBadges(q)}</div>
+        ${deleteButton(q.id, "user")}
       </div>
       ${calendarButtons(q.id)}
     </div>`;
   }).join("");
+}
+
+function updateRestoreLink() {
+  const btn = $("restoreDemoBtn");
+  if (hiddenDemoIds.length) btn.classList.remove("hidden");
+  else btn.classList.add("hidden");
 }
 
 function updateDueChip() {
@@ -433,16 +505,31 @@ function onTick() {
 }
 
 async function loadTasks() {
-  const data = await chrome.storage.local.get("userTasks");
+  const data = await chrome.storage.local.get(["userTasks", "hiddenDemoIds"]);
   userTasks = Array.isArray(data.userTasks) ? data.userTasks : [];
+  hiddenDemoIds = Array.isArray(data.hiddenDemoIds) ? data.hiddenDemoIds : [];
+  let migrated = false;
+  for (const t of userTasks) {
+    if (!t.uid) {
+      t.uid = `studysync-${t.id}@studysync.local`;
+      migrated = true;
+    }
+    if (t.sequence == null) {
+      t.sequence = 0;
+      migrated = true;
+    }
+    if (!t.sentTo) t.sentTo = {};
+  }
+  if (migrated) await chrome.storage.local.set({ userTasks });
 }
 
 async function persistTasks() {
-  await chrome.storage.local.set({ userTasks });
+  await chrome.storage.local.set({ userTasks, hiddenDemoIds });
   chrome.runtime.sendMessage({ type: "syncDueReminders" });
   renderAgenda();
   renderQueue();
   updateDueChip();
+  updateRestoreLink();
 }
 
 function showFormError(msg) {
@@ -468,6 +555,7 @@ function resetForm(clearSaved) {
 }
 
 function openForm() {
+  closeRemovePanel(false);
   $("addTaskForm").classList.remove("hidden");
   $("taskTitle").focus();
 }
@@ -521,14 +609,18 @@ async function onSaveTask(ev) {
     return;
   }
   showFormError("");
+  const id = newId();
   const saved = {
-    id: newId(),
+    id,
+    uid: `studysync-${id}@studysync.local`,
     title: fields.title,
     course: fields.course,
     due: fields.due || "",
     studyStart: fields.studyStart || "",
     priority: fields.priority,
     estMinutes: fields.estMinutes,
+    sequence: 0,
+    sentTo: {},
     createdAt: new Date().toISOString(),
   };
   userTasks.push(saved);
@@ -546,25 +638,116 @@ async function onSaveTask(ev) {
   }
 }
 
-async function onDeleteTask(id) {
+function closeRemovePanel(clearPending) {
+  $("removePanel").classList.add("hidden");
+  if (clearPending) pendingDeleteId = null;
+}
+
+async function finishLocalDelete(id) {
   const t = findTask(id);
   if (!t) return;
-  if (!confirm(`Delete “${t.title}”?`)) return;
   userTasks = userTasks.filter((item) => item.id !== id);
   if (lastSavedId === id) {
     lastSavedId = null;
     $("savedActions").classList.add("hidden");
   }
+  chrome.runtime.sendMessage({ type: "clearDue", id });
+  closeRemovePanel(true);
   await persistTasks();
 }
 
-function onCalendarClick(cal, id) {
+function openRemovePanel(t) {
+  pendingDeleteId = t.id;
+  closeForm();
+  $("removeTitle").textContent = `“${t.title}” was added to one or more calendars.`;
+  $("removeSearchHint").textContent = `Search for: ${eventTitle(t)}`;
+  const keys = sentKeys(t);
+  $("removeButtons").innerHTML = keys.map((k) => {
+    const label = k === "apple"
+      ? "Download Apple cancellation (.ics)"
+      : k === "google"
+        ? "Find in Google Calendar"
+        : k === "outlookWork"
+          ? "Open Outlook for work (JHU)"
+          : "Open Outlook Calendar";
+    return `<button type="button" class="ghost cal-btn" data-remove-cal="${esc(k)}" data-id="${esc(t.id)}">${esc(label)}</button>`;
+  }).join("");
+  $("removePanel").classList.remove("hidden");
+  $("removePanel").scrollIntoView({ block: "nearest" });
+}
+
+async function onDeleteTask(id, kind) {
+  if (kind === "demo") {
+    const demo = agenda.find((a) => a.id === id) || queue.find((q) => q.id === id);
+    const name = demo && (demo.name || demo.title) ? (demo.name || demo.title) : "this demo task";
+    if (!confirm(`Hide “${name}” from the plan? You can restore demo tasks later.`)) return;
+    if (!hiddenDemoIds.includes(id)) hiddenDemoIds.push(id);
+    await persistTasks();
+    return;
+  }
   const t = findTask(id);
   if (!t) return;
-  if (cal === "outlook") openOutlook(t, "outlook.live.com");
-  else if (cal === "outlook-work") openOutlook(t, "outlook.office.com");
-  else if (cal === "google") openGoogle(t);
-  else if (cal === "apple") addToApple(t);
+  if (!confirm(`Delete “${t.title}”?`)) return;
+  if (sentKeys(t).length) {
+    openRemovePanel(t);
+    return;
+  }
+  await finishLocalDelete(id);
+}
+
+function onRemoveFromCalendar(cal, id) {
+  const t = findTask(id) || (pendingDeleteId && findTask(pendingDeleteId));
+  if (!t) return;
+  if (cal === "apple") {
+    const ev = cancelVevent(t);
+    if (!ev) {
+      showFormError("This task has no calendar time, so a cancellation file can’t be built.");
+      return;
+    }
+    downloadIcs(icsFilename(t.title, "StudySync-cancel"), icsCalendar([ev], "CANCEL"));
+    return;
+  }
+  if (cal === "google") {
+    openCalendarTab(googleSearchUrl(t));
+    return;
+  }
+  if (cal === "outlook") {
+    openCalendarTab(outlookCalendarViewUrl("outlook.live.com"));
+    return;
+  }
+  if (cal === "outlookWork") {
+    openCalendarTab(outlookCalendarViewUrl("outlook.office.com"));
+    return;
+  }
+}
+
+async function markSentTo(t, key) {
+  t.uid = taskUid(t);
+  t.sentTo = t.sentTo || {};
+  t.sentTo[key] = true;
+  if (t.sequence == null) t.sequence = 0;
+  await persistTasks();
+}
+
+async function onCalendarClick(cal, id) {
+  const t = findTask(id);
+  if (!t) return;
+  let ok = false;
+  let key = null;
+  if (cal === "outlook") {
+    ok = openOutlook(t, "outlook.live.com");
+    key = "outlook";
+  } else if (cal === "outlook-work") {
+    ok = openOutlook(t, "outlook.office.com");
+    key = "outlookWork";
+  } else if (cal === "google") {
+    ok = openGoogle(t);
+    key = "google";
+  } else if (cal === "apple") {
+    ok = addToApple(t);
+    key = "apple";
+  }
+  if (ok && key) await markSentTo(t, key);
 }
 
 function exportAll() {
@@ -575,7 +758,12 @@ function exportAll() {
     return;
   }
   showFormError("");
-  downloadIcs("StudySync-tasks.ics", icsCalendar(events));
+  downloadIcs("StudySync-tasks.ics", icsCalendar(events, "PUBLISH"));
+}
+
+async function restoreDemoTasks() {
+  hiddenDemoIds = [];
+  await persistTasks();
 }
 
 startBtn.addEventListener("click", startWork);
@@ -635,6 +823,9 @@ $("cancelTaskBtn").addEventListener("click", closeForm);
 $("addTaskForm").addEventListener("submit", onSaveTask);
 $("exportAllBtn").addEventListener("click", exportAll);
 $("addAnotherBtn").addEventListener("click", () => resetForm(true));
+$("restoreDemoBtn").addEventListener("click", restoreDemoTasks);
+$("finishDeleteBtn").addEventListener("click", () => pendingDeleteId && finishLocalDelete(pendingDeleteId));
+$("cancelDeleteBtn").addEventListener("click", () => closeRemovePanel(true));
 $("savedOutlookBtn").addEventListener("click", () => lastSavedId && onCalendarClick("outlook", lastSavedId));
 $("savedGoogleBtn").addEventListener("click", () => lastSavedId && onCalendarClick("google", lastSavedId));
 $("savedAppleBtn").addEventListener("click", () => lastSavedId && onCalendarClick("apple", lastSavedId));
@@ -644,7 +835,13 @@ document.addEventListener("click", (ev) => {
   const del = ev.target.closest(".delete-task");
   if (del) {
     ev.preventDefault();
-    onDeleteTask(del.dataset.id);
+    onDeleteTask(del.dataset.id, del.dataset.kind || "user");
+    return;
+  }
+  const removeCal = ev.target.closest("[data-remove-cal]");
+  if (removeCal) {
+    ev.preventDefault();
+    onRemoveFromCalendar(removeCal.dataset.removeCal, removeCal.dataset.id);
     return;
   }
   const cal = ev.target.closest("[data-cal]");
@@ -657,6 +854,7 @@ document.addEventListener("click", (ev) => {
 renderAgenda();
 renderWeek();
 renderQueue();
+updateRestoreLink();
 paint();
 setInterval(paint, 1000);
 tick = setInterval(onTick, 1000);
@@ -664,4 +862,5 @@ loadTasks().then(() => {
   renderAgenda();
   renderQueue();
   updateDueChip();
+  updateRestoreLink();
 });
