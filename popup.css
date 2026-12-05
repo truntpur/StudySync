@@ -140,3 +140,10 @@ footer {
   background: #1a3f4a; color: var(--accent);
 }
 .task-form h3 { font-size: 14px; margin: 6px 0 4px; letter-spacing: -0.02em; }
+
+.tag.done { background: #1d3a32; color: #d7f3e8; }
+.empty-state {
+  color: var(--mute); font-size: 12px; margin-top: 12px; text-align: center;
+  padding: 16px 8px; background: var(--card); border: 1px dashed var(--line);
+  border-radius: 10px;
+}

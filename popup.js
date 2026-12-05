@@ -45,8 +45,11 @@ let tick = null;
 let task = "HW #1 · Review + §1.1";
 let userTasks = [];
 let hiddenDemoIds = [];
+let doneDemoIds = [];
 let lastSavedId = null;
 let pendingDeleteId = null;
+let activeTaskId = "demo-queue-1";
+let celebratedTaskId = null;
 const DEFAULT_DUE_CHIP = "Calc HW #1 · 11:59pm";
 
 function pad(n) { return String(n).padStart(2, "0"); }
@@ -355,6 +358,87 @@ function findTask(id) {
   return userTasks.find((t) => t.id === id);
 }
 
+function isTaskDone(id) {
+  const user = findTask(id);
+  if (user) return !!user.done;
+  return doneDemoIds.includes(id);
+}
+
+function taskStillOnPlan(id) {
+  if (findTask(id)) return true;
+  if (hiddenDemoIds.includes(id)) return false;
+  return queue.some((q) => q.id === id) || agenda.some((a) => a.id === id);
+}
+
+function pickNextIncomplete(exceptId) {
+  const user = userTasks.find((t) => !t.done && t.id !== exceptId);
+  if (user) return user.id;
+  const demoQ = queue.find((q) => !hiddenDemoIds.includes(q.id) && !doneDemoIds.includes(q.id) && q.id !== exceptId);
+  if (demoQ) return demoQ.id;
+  const demoA = agenda.find((a) => !hiddenDemoIds.includes(a.id) && !doneDemoIds.includes(a.id) && a.id !== exceptId);
+  if (demoA) return demoA.id;
+  return null;
+}
+
+function displayFor(id) {
+  if (id === "demo-queue-1") return { name: "HW #1 · Review + §1.1", label: "Next up · Calc III" };
+  if (id === "demo-queue-2") return { name: "HW #2 · Section 1.2", label: "Next up · Calc III" };
+  const user = findTask(id);
+  if (user) return { name: user.title, label: `Next up · ${user.course || "study"}` };
+  const q = queue.find((item) => item.id === id);
+  if (q) return { name: q.name, label: `Next up · ${q.cls}` };
+  const a = agenda.find((item) => item.id === id);
+  if (a) return { name: a.name, label: "Next up" };
+  return { name: "No upcoming tasks", label: "All clear" };
+}
+
+function clearCelebrations() {
+  document.querySelectorAll(".celebrate").forEach((el) => el.remove());
+  celebratedTaskId = null;
+  const chip = $("dueChip");
+  if (chip) delete chip.dataset.locked;
+}
+
+function setTimerToTask(id, { disarm = true, resetClock = true } = {}) {
+  if (disarm) chrome.runtime.sendMessage({ type: "disarm" });
+  mode = "idle";
+  startBtn.disabled = !id;
+  pauseBtn.disabled = true;
+  pauseBtn.textContent = "Pause";
+  doneBtn.disabled = !id;
+  startBtn.textContent = "Start 50 min";
+  if (resetClock) {
+    left = SESSION;
+    total = SESSION;
+  }
+  const empty = $("todayEmpty");
+  if (!id) {
+    activeTaskId = null;
+    task = "";
+    $("taskName").textContent = "No upcoming tasks";
+    timerLabel.textContent = "All clear";
+    hint.textContent = "Add a task, or restore the demo tasks, when you're ready.";
+    if (empty) empty.classList.remove("hidden");
+    paint();
+    return;
+  }
+  activeTaskId = id;
+  const disp = displayFor(id);
+  task = disp.name;
+  $("taskName").textContent = disp.name;
+  timerLabel.textContent = disp.label;
+  if (empty) empty.classList.add("hidden");
+  paint();
+}
+
+function afterPlanChanged(removedId) {
+  const hit = removedId && (removedId === activeTaskId || removedId === celebratedTaskId);
+  if (hit || (activeTaskId && !taskStillOnPlan(activeTaskId))) {
+    clearCelebrations();
+    setTimerToTask(pickNextIncomplete(removedId), { disarm: true, resetClock: true });
+  }
+}
+
 function deleteButton(id, kind) {
   return `<button type="button" class="icon-btn delete-task" data-id="${esc(id)}" data-kind="${esc(kind)}" title="Delete task">×</button>`;
 }
@@ -369,14 +453,17 @@ function calendarButtons(id) {
 }
 
 function renderAgenda() {
-  const demo = agenda.filter((a) => !hiddenDemoIds.includes(a.id)).map((a) =>
-    `<li><span class="t">${esc(a.t)}</span><span>${esc(a.name)}</span><span class="row-end"><span class="tag ${esc(a.tag)}">${esc(a.tag)}</span>${deleteButton(a.id, "demo")}</span></li>`
-  ).join("");
+  const demo = agenda.filter((a) => !hiddenDemoIds.includes(a.id)).map((a) => {
+    const done = isTaskDone(a.id);
+    const tag = done ? "done" : a.tag;
+    const label = done ? "done" : a.tag;
+    return `<li><span class="t">${esc(a.t)}</span><span>${esc(a.name)}</span><span class="row-end"><span class="tag ${esc(tag)}">${esc(label)}</span>${deleteButton(a.id, "demo")}</span></li>`;
+  }).join("");
   const mine = userTasks.map((t) =>
     `<li class="user-task" data-id="${esc(t.id)}">
       <div class="user-task-main">
         <span class="t">${esc(agendaTimeLabel(t))}</span>
-        <span><strong>${esc(t.title)}</strong><div class="fine">${esc(t.course)} · ${Number(t.estMinutes) || 50} min · ${esc(t.priority || "med")}</div>${sentBadges(t)}</span>
+        <span><strong>${esc(t.title)}</strong><div class="fine">${esc(t.course)} · ${Number(t.estMinutes) || 50} min · ${esc(t.priority || "med")}${t.done ? " · done" : ""}</div>${sentBadges(t)}</span>
         ${deleteButton(t.id, "user")}
       </div>
       ${calendarButtons(t.id)}
@@ -384,6 +471,11 @@ function renderAgenda() {
   ).join("");
   const heading = userTasks.length ? `<p class="user-heading">Your tasks</p>` : "";
   $("agenda").innerHTML = demo + heading + mine;
+  const empty = $("todayEmpty");
+  if (empty) {
+    const none = !demo && !userTasks.length;
+    empty.classList.toggle("hidden", !none);
+  }
 }
 
 function renderWeek() {
@@ -405,23 +497,27 @@ function renderQueue() {
       priority: t.priority,
       est: Number(t.estMinutes) || 50,
       sentTo: t.sentTo,
+      done: !!t.done,
     })),
   ].sort((a, b) => parseFloat(b.score) - parseFloat(a.score));
 
   $("queueList").className = "q";
   $("queueList").innerHTML = combined.map((q, i) => {
+    const doneMark = (q.user ? q.done : isTaskDone(q.id)) ? " · done" : "";
     if (!q.user) {
-      return `<div class="item"><div class="score">${esc(q.score)}</div><div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)}</div></div><span class="row-end"><span>#${i + 1}</span>${deleteButton(q.id, "demo")}</span></div>`;
+      return `<div class="item"><div class="score">${esc(q.score)}</div><div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)}${doneMark}</div></div><span class="row-end"><span>#${i + 1}</span>${deleteButton(q.id, "demo")}</span></div>`;
     }
     return `<div class="item user" data-id="${esc(q.id)}">
       <div class="user-task-main">
         <div class="score">${esc(q.score)}</div>
-        <div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)} · ${esc(q.priority)} · ${q.est} min</div>${sentBadges(q)}</div>
+        <div><strong>${esc(q.name)}</strong><div class="fine">${esc(q.cls)} · ${esc(q.due)} · ${esc(q.priority)} · ${q.est} min${doneMark}</div>${sentBadges(q)}</div>
         ${deleteButton(q.id, "user")}
       </div>
       ${calendarButtons(q.id)}
     </div>`;
   }).join("");
+  const qEmpty = $("queueEmpty");
+  if (qEmpty) qEmpty.classList.toggle("hidden", combined.length > 0);
 }
 
 function updateRestoreLink() {
@@ -431,8 +527,12 @@ function updateRestoreLink() {
 }
 
 function updateDueChip() {
-  if ($("dueChip").dataset.locked === "done") return;
+  if ($("dueChip").dataset.locked === "done") {
+    if (celebratedTaskId && taskStillOnPlan(celebratedTaskId)) return;
+    delete $("dueChip").dataset.locked;
+  }
   const upcoming = userTasks
+    .filter((t) => !t.done)
     .map((t) => ({ t, d: parseLocal(t.due) }))
     .filter((x) => x.d && x.d.getTime() >= Date.now() - 60 * 1000)
     .sort((a, b) => a.d - b.d);
@@ -440,9 +540,10 @@ function updateDueChip() {
     const { t, d } = upcoming[0];
     const when = isSameEtDay(d, new Date()) ? fmtTime(d) : fmtShort(d);
     $("dueChip").textContent = `${t.title} · ${when}`;
-  } else {
-    $("dueChip").textContent = DEFAULT_DUE_CHIP;
+    return;
   }
+  const demo = queue.find((q) => !hiddenDemoIds.includes(q.id) && !doneDemoIds.includes(q.id));
+  $("dueChip").textContent = demo ? `${demo.name} · ${demo.due}` : "No upcoming due dates";
 }
 
 function paint() {
@@ -464,12 +565,13 @@ function enter(next, seconds, label) {
 }
 
 function startWork() {
-  enter("work", SESSION, "Focus · Calc III");
+  const focus = activeTaskId ? displayFor(activeTaskId).label.replace("Next up", "Focus") : "Focus";
+  enter("work", SESSION, focus);
   startBtn.textContent = "Running";
   startBtn.disabled = true;
   pauseBtn.disabled = false;
   hint.textContent = "50 on the clock. Pause anytime — the rest of tonight shifts.";
-  notify("StudySync", "Calc HW #1 · 50 minutes");
+  notify("StudySync", `${task || "Study block"} · 50 minutes`);
   chrome.runtime.sendMessage({ type: "arm", seconds: SESSION, kind: "work", task });
 }
 
@@ -488,7 +590,7 @@ function onTick() {
   left -= 1;
   if (left === 10 * 60 && mode === "work") {
     hint.textContent = "10 minutes left — wrap up your current point.";
-    notify("StudySync", "10 minutes left on Calc HW #1");
+    notify("StudySync", `10 minutes left on ${task || "this session"}`);
   }
   if (left <= 0) {
     if (mode === "work") startBreak();
@@ -505,9 +607,10 @@ function onTick() {
 }
 
 async function loadTasks() {
-  const data = await chrome.storage.local.get(["userTasks", "hiddenDemoIds"]);
+  const data = await chrome.storage.local.get(["userTasks", "hiddenDemoIds", "doneDemoIds"]);
   userTasks = Array.isArray(data.userTasks) ? data.userTasks : [];
   hiddenDemoIds = Array.isArray(data.hiddenDemoIds) ? data.hiddenDemoIds : [];
+  doneDemoIds = Array.isArray(data.doneDemoIds) ? data.doneDemoIds : [];
   let migrated = false;
   for (const t of userTasks) {
     if (!t.uid) {
@@ -524,12 +627,20 @@ async function loadTasks() {
 }
 
 async function persistTasks() {
-  await chrome.storage.local.set({ userTasks, hiddenDemoIds });
+  await chrome.storage.local.set({ userTasks, hiddenDemoIds, doneDemoIds });
   chrome.runtime.sendMessage({ type: "syncDueReminders" });
   renderAgenda();
   renderQueue();
-  updateDueChip();
   updateRestoreLink();
+  if (mode === "idle") {
+    const preferred = pickNextIncomplete();
+    const activeMissing = !activeTaskId || !taskStillOnPlan(activeTaskId) || isTaskDone(activeTaskId);
+    const userReady = preferred && findTask(preferred) && !findTask(activeTaskId);
+    if (activeMissing || userReady) {
+      setTimerToTask(preferred, { disarm: false, resetClock: true });
+    }
+  }
+  updateDueChip();
 }
 
 function showFormError(msg) {
@@ -654,6 +765,7 @@ async function finishLocalDelete(id) {
   chrome.runtime.sendMessage({ type: "clearDue", id });
   closeRemovePanel(true);
   await persistTasks();
+  afterPlanChanged(id);
 }
 
 function openRemovePanel(t) {
@@ -673,7 +785,7 @@ function openRemovePanel(t) {
     return `<button type="button" class="ghost cal-btn" data-remove-cal="${esc(k)}" data-id="${esc(t.id)}">${esc(label)}</button>`;
   }).join("");
   $("removePanel").classList.remove("hidden");
-  $("removePanel").scrollIntoView({ block: "nearest" });
+  if ($("removePanel").scrollIntoView) $("removePanel").scrollIntoView({ block: "nearest" });
 }
 
 async function onDeleteTask(id, kind) {
@@ -683,6 +795,7 @@ async function onDeleteTask(id, kind) {
     if (!confirm(`Hide “${name}” from the plan? You can restore demo tasks later.`)) return;
     if (!hiddenDemoIds.includes(id)) hiddenDemoIds.push(id);
     await persistTasks();
+    afterPlanChanged(id);
     return;
   }
   const t = findTask(id);
@@ -763,7 +876,12 @@ function exportAll() {
 
 async function restoreDemoTasks() {
   hiddenDemoIds = [];
+  doneDemoIds = [];
   await persistTasks();
+  if (!activeTaskId || !taskStillOnPlan(activeTaskId)) {
+    setTimerToTask(pickNextIncomplete(), { disarm: mode !== "work" && mode !== "paused", resetClock: mode === "idle" });
+  }
+  updateDueChip();
 }
 
 startBtn.addEventListener("click", startWork);
@@ -782,28 +900,46 @@ pauseBtn.addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "disarm" });
 });
 
-doneBtn.addEventListener("click", () => {
+doneBtn.addEventListener("click", async () => {
+  const id = activeTaskId;
+  if (!id) return;
   chrome.runtime.sendMessage({ type: "disarm" });
-  mode = "idle";
-  startBtn.disabled = false;
-  startBtn.textContent = "Start 50 min";
-  pauseBtn.disabled = true;
-  const lines = [
-    "Nice. Calc HW #1 is off the board.",
-    "That's the hard one tonight. Well done.",
-    "Logged. Two Saturday hours just got easier.",
-  ];
-  const msg = lines[Math.floor(Math.random() * lines.length)];
+  const user = findTask(id);
+  if (user) user.done = true;
+  else if (!doneDemoIds.includes(id)) doneDemoIds.push(id);
+  celebratedTaskId = id;
+  await persistTasks();
+  document.querySelectorAll(".celebrate").forEach((el) => el.remove());
+  const lines = id === "demo-queue-1" || (user && /Calc HW #1/i.test(user.title))
+    ? [
+      "Nice. Calc HW #1 is off the board.",
+      "That's the hard one tonight. Well done.",
+      "Logged. Two Saturday hours just got easier.",
+    ]
+    : [
+      `Nice. “${displayFor(id).name}” is off the board.`,
+      "That's done. Well done.",
+      "Logged. Onto the next thing whenever you're ready.",
+    ];
   const box = document.createElement("div");
   box.className = "celebrate";
-  box.textContent = msg;
+  box.dataset.taskId = id;
+  box.textContent = lines[Math.floor(Math.random() * lines.length)];
   $("today").prepend(box);
-  hint.textContent = "Sunday is still open. No outing planned unless you want one.";
-  $("dueChip").textContent = "Next · Calc HW #2 Sat";
+  const next = pickNextIncomplete(id);
+  if (next === "demo-queue-2") {
+    hint.textContent = "Sunday is still open. No outing planned unless you want one.";
+    $("dueChip").textContent = "Next · Calc HW #2 Sat";
+  } else if (next) {
+    hint.textContent = "On to the next one whenever you are.";
+    $("dueChip").textContent = `Next · ${displayFor(next).name}`;
+  } else {
+    hint.textContent = "That's everything on the plan. Add a new task when you're ready.";
+    $("dueChip").textContent = "All caught up";
+  }
   $("dueChip").dataset.locked = "done";
-  $("taskName").textContent = "HW #2 · Section 1.2";
-  task = "HW #2 · Section 1.2";
-  enter("idle", SESSION, "Next up · Calc III");
+  celebratedTaskId = id;
+  setTimerToTask(next, { disarm: false, resetClock: true });
 });
 
 document.querySelectorAll(".tab").forEach((btn) => {
@@ -861,6 +997,11 @@ tick = setInterval(onTick, 1000);
 loadTasks().then(() => {
   renderAgenda();
   renderQueue();
-  updateDueChip();
   updateRestoreLink();
+  if (!activeTaskId || !taskStillOnPlan(activeTaskId) || isTaskDone(activeTaskId)) {
+    setTimerToTask(pickNextIncomplete(), { disarm: false, resetClock: true });
+  } else {
+    setTimerToTask(activeTaskId, { disarm: false, resetClock: false });
+  }
+  updateDueChip();
 });

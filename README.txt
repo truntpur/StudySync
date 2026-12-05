@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.3.0
+StudySync demo extension — Chrome or Edge  v1.3.1
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,12 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.3.1:
+- Fix: after you mark a task done, deleting it (including your only
+  task) now clears the timer, the celebration, and the due chip, and
+  shows an empty state when nothing is left. Deleting the task the
+  timer is running on also stops and resets the timer.
 
 What's new in 1.3.0:
 - Delete any task, including the built-in demo items on Today and
