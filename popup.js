@@ -863,15 +863,188 @@ async function onCalendarClick(cal, id) {
   if (ok && key) await markSentTo(t, key);
 }
 
-function exportAll() {
-  const events = userTasks.map(vevent).filter(Boolean);
+function datedUserTasks() {
+  return userTasks.filter((t) => eventWindow(t));
+}
+
+function showExportHint(html) {
+  const box = $("exportHint");
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+}
+
+function exportHintHtml(target) {
+  if (target === "apple") {
+    return `<strong>Export to Apple Calendar</strong>
+      <ol>
+        <li>A <code>StudySync-Apple.ics</code> file was downloaded.</li>
+        <li>Open it, or double-click it, on your Mac.</li>
+        <li>Apple Calendar will offer to add the events to a calendar.</li>
+      </ol>`;
+  }
+  if (target === "google") {
+    return `<strong>Export to Google Calendar</strong>
+      <ol>
+        <li>A <code>StudySync-Google.ics</code> file was downloaded.</li>
+        <li>Google Calendar’s Import/Export page is opening.</li>
+        <li>Under Import, choose the downloaded file, pick a calendar, and click Import.</li>
+      </ol>`;
+  }
+  const work = target === "outlookWork";
+  return `<strong>Export to Outlook${work ? " (JHU/work)" : ""}</strong>
+      <ol>
+        <li>A <code>StudySync-Outlook.ics</code> file was downloaded.</li>
+        <li>Outlook Calendar is opening. A direct “Upload from file” link could not be verified, so this is the calendar home.</li>
+        <li>Click Add calendar, then Upload from file, and choose the downloaded .ics.</li>
+        <li>Pick a calendar and click Import.</li>
+      </ol>
+      ${work ? "" : '<button type="button" id="exportOutlookWorkBtn" class="linkish">or export for Outlook (JHU/work)</button>'}`;
+}
+
+async function exportTo(target) {
+  const dated = datedUserTasks();
+  const events = dated.map(vevent).filter(Boolean);
   if (!events.length) {
     showFormError("Save a task with a due date or study start first, then export.");
     $("addTaskForm").classList.remove("hidden");
     return;
   }
   showFormError("");
-  downloadIcs("StudySync-tasks.ics", icsCalendar(events, "PUBLISH"));
+  const file = target === "apple" ? "StudySync-Apple.ics" : target === "google" ? "StudySync-Google.ics" : "StudySync-Outlook.ics";
+  downloadIcs(file, icsCalendar(events, "PUBLISH"));
+  const sentKey = target === "outlook-work" || target === "outlookWork" ? "outlookWork" : target;
+  for (const t of dated) {
+    t.uid = taskUid(t);
+    t.sentTo = t.sentTo || {};
+    t.sentTo[sentKey] = true;
+  }
+  await persistTasks();
+  showExportHint(exportHintHtml(sentKey));
+  const workBtn = $("exportOutlookWorkBtn");
+  if (workBtn) workBtn.addEventListener("click", () => exportTo("outlookWork"));
+  if (sentKey === "google") openCalendarTab("https://calendar.google.com/calendar/r/settings/export");
+  if (sentKey === "outlook") openCalendarTab("https://outlook.live.com/calendar/0/");
+  if (sentKey === "outlookWork") openCalendarTab("https://outlook.office.com/calendar/0/");
+}
+
+function unfoldIcs(text) {
+  return String(text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n[ \t]/g, "");
+}
+
+function icsUnescape(s) {
+  return String(s).replace(/\\n/g, "\n").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\");
+}
+
+function fromUtcIcs(value) {
+  const raw = String(value || "").split(";").pop();
+  const m = raw.replace(/[^0-9TZ]/g, "");
+  if (m.length < 8) return "";
+  const y = m.slice(0, 4);
+  const mo = m.slice(4, 6);
+  const d = m.slice(6, 8);
+  const h = m.slice(9, 11) || "00";
+  const mi = m.slice(11, 13) || "00";
+  const iso = m.includes("Z") || /T/.test(m) && raw.endsWith("Z")
+    ? `${y}-${mo}-${d}T${h}:${mi}:00Z`
+    : `${y}-${mo}-${d}T${h}:${mi}:00`;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function parseIcsTasks(text) {
+  const body = unfoldIcs(text);
+  if (/^METHOD:CANCEL$/m.test(body) && !/^METHOD:PUBLISH$/m.test(body)) return [];
+  const chunks = body.split(/BEGIN:VEVENT/);
+  const tasks = [];
+  for (const chunk of chunks.slice(1)) {
+    const ev = chunk.split(/END:VEVENT/)[0];
+    const get = (key) => {
+      const re = new RegExp(`^${key}(?:;[^:]*)?:([^\n]*)`, "mi");
+      const match = ev.match(re);
+      return match ? match[1].trim() : "";
+    };
+    const status = get("STATUS").toUpperCase();
+    if (status === "CANCELLED") continue;
+    const uid = get("UID");
+    if (!uid) continue;
+    const summary = icsUnescape(get("SUMMARY"));
+    const description = icsUnescape(get("DESCRIPTION"));
+    const start = fromUtcIcs(get("DTSTART"));
+    const end = fromUtcIcs(get("DTEND"));
+    let course = "Other";
+    let title = summary;
+    if (summary.includes(" · ")) {
+      const parts = summary.split(" · ");
+      course = parts[0].trim();
+      title = parts.slice(1).join(" · ").trim() || summary;
+    }
+    const courseLine = description.match(/Course:\s*(.+)/i);
+    if (courseLine) course = courseLine[1].trim();
+    if (!COURSES.includes(course)) course = "Other";
+    let priority = "med";
+    const pri = description.match(/Priority:\s*(low|med|high)/i);
+    if (pri) priority = pri[1].toLowerCase();
+    let estMinutes = 50;
+    const est = description.match(/Estimated:\s*(\d+)/i);
+    if (est) estMinutes = Number(est[1]);
+    else if (start && end) {
+      const mins = Math.round((new Date(end) - new Date(start)) / 60000);
+      if (mins >= 5 && mins <= 480) estMinutes = mins;
+    }
+    const due = "";
+    tasks.push({
+      uid,
+      title: title || "Imported task",
+      course,
+      studyStart: start,
+      due,
+      priority,
+      estMinutes,
+      sequence: Number(get("SEQUENCE")) || 0,
+    });
+  }
+  return tasks;
+}
+
+async function importIcsFile(file) {
+  const msg = $("importMsg");
+  if (!file) return;
+  const text = await file.text();
+  const incoming = parseIcsTasks(text);
+  if (!incoming.length) {
+    msg.textContent = "No events found in that file.";
+    return;
+  }
+  const existing = new Set(userTasks.map((t) => taskUid(t)));
+  let added = 0;
+  let skipped = 0;
+  for (const item of incoming) {
+    if (existing.has(item.uid)) {
+      skipped += 1;
+      continue;
+    }
+    existing.add(item.uid);
+    const id = newId();
+    userTasks.push({
+      id,
+      uid: item.uid,
+      title: item.title,
+      course: item.course,
+      due: item.due || "",
+      studyStart: item.studyStart || "",
+      priority: item.priority,
+      estMinutes: item.estMinutes,
+      sequence: item.sequence || 0,
+      sentTo: {},
+      createdAt: new Date().toISOString(),
+    });
+    added += 1;
+  }
+  await persistTasks();
+  msg.textContent = added
+    ? `Imported ${added} task${added === 1 ? "" : "s"}${skipped ? `, skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}` : ""}.`
+    : `No new tasks. ${skipped} already in StudySync.`;
 }
 
 async function restoreDemoTasks() {
@@ -957,7 +1130,13 @@ $("addTaskBtn").addEventListener("click", () => {
 });
 $("cancelTaskBtn").addEventListener("click", closeForm);
 $("addTaskForm").addEventListener("submit", onSaveTask);
-$("exportAllBtn").addEventListener("click", exportAll);
+$("exportAppleBtn").addEventListener("click", () => exportTo("apple"));
+$("exportOutlookBtn").addEventListener("click", () => exportTo("outlook"));
+$("exportGoogleBtn").addEventListener("click", () => exportTo("google"));
+$("importIcs").addEventListener("change", (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  importIcsFile(file).finally(() => { ev.target.value = ""; });
+});
 $("addAnotherBtn").addEventListener("click", () => resetForm(true));
 $("restoreDemoBtn").addEventListener("click", restoreDemoTasks);
 $("finishDeleteBtn").addEventListener("click", () => pendingDeleteId && finishLocalDelete(pendingDeleteId));

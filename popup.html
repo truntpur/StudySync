@@ -26,7 +26,18 @@
 
   <div class="add-bar">
     <button type="button" id="addTaskBtn" class="primary add-btn">+ Add task</button>
-    <button type="button" id="exportAllBtn" class="ghost">Export all (.ics)</button>
+  </div>
+  <div class="export-bar">
+    <button type="button" id="exportAppleBtn" class="ghost cal-btn">Export to Apple</button>
+    <button type="button" id="exportOutlookBtn" class="ghost cal-btn">Export to Outlook</button>
+    <button type="button" id="exportGoogleBtn" class="ghost cal-btn">Export to Google</button>
+  </div>
+  <div id="exportHint" class="export-hint hidden"></div>
+  <div class="import-row">
+    <label class="import-label" for="importIcs">Import .ics
+      <input id="importIcs" type="file" accept=".ics,text/calendar,text/plain" />
+    </label>
+    <span class="fine tight" id="importMsg"></span>
   </div>
   <p class="restore-row">
     <button type="button" id="restoreDemoBtn" class="linkish hidden">Restore demo tasks</button>

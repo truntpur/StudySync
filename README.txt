@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.3.1
+StudySync demo extension — Chrome or Edge  v1.4.0
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,21 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.4.0:
+- Export to Apple, Export to Outlook, and Export to Google each
+  download an .ics of every saved task that has a due date or study
+  start, and mark those tasks as sent to that calendar.
+  - Apple: open or double-click the file to add it to Calendar.
+  - Outlook: opens the Outlook Calendar home (a direct “Upload from
+    file” URL could not be verified). Click Add calendar, then
+    Upload from file, and choose the downloaded .ics. Use
+    “Outlook (JHU/work)” for outlook.office.com.
+  - Google: opens Google Calendar Import/Export
+    (calendar.google.com/calendar/r/settings/export). Choose the
+    file and click Import.
+- Import .ics reads a StudySync export back into your task list
+  and skips events whose UID is already present.
 
 What's new in 1.3.1:
 - Fix: after you mark a task done, deleting it (including your only
@@ -75,6 +90,6 @@ Demo script (~90 seconds):
 - Queue: priority scores (urgency-first until class ranks are set)
 - Mark done: short congratulations, Sunday stays open
 - Add task: save a task, then Add to Outlook, Google Calendar, or
-  Apple Calendar
+  Apple Calendar. Or use Export to Apple / Outlook / Google for all dated tasks.
 
 No account login required for the demo.
