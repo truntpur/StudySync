@@ -1,4 +1,4 @@
-StudySync demo extension — Chrome or Edge  v1.5.0
+StudySync demo extension — Chrome or Edge  v1.6.0
 
 Load or reload:
 1. Open chrome://extensions  (or edge://extensions)
@@ -6,6 +6,52 @@ Load or reload:
 3. First time: Click Load unpacked and select this folder (StudySync)
    Already loaded: click Reload on the StudySync card
 4. Pin the StudySync icon and click it
+
+What's new in 1.6.0:
+- Week tab is real now: a This week / Next week toggle (Monday to
+  Sunday, from today's date). It shows your saved tasks (by due time
+  and study start) and events synced from your calendars. Anything
+  outside those two weeks is left out. The old hard-coded September
+  demo days are gone; an empty week shows a hint instead.
+- Today also lists today's synced calendar events under your tasks.
+- Calendar sync (gear icon in the header): read-only, no sign-in and
+  no OAuth. Paste each calendar's private ICS link, pick its type
+  (Google, Outlook, Apple, or Canvas), click Save & sync, and allow
+  the one-time browser permission for that site. StudySync fetches the
+  feeds about every 30 minutes in the background and whenever you
+  press Sync now. New events appear after the next sync; events you
+  delete in the calendar disappear after the next sync. Each event
+  shows a source badge. Settings show last sync time and any error
+  for each calendar. If one calendar fails, the others still sync and
+  the failed one keeps its last good events.
+  - Links are stored only in chrome.storage.local, are never logged,
+    and are never shown in error messages. Treat them like passwords.
+  - Only these sites are allowed (optional host permissions asked for
+    when you save): calendar.google.com, outlook.live.com,
+    outlook.office365.com, outlook.office.com, *.icloud.com,
+    jhu.instructure.com. webcal:// links are converted to https://.
+  - Understands folded lines, UTC / TZID / all-day (VALUE=DATE) times,
+    America/New_York with daylight saving, other time zones and
+    Windows zone names on a best-effort basis, cancelled events, and
+    simple repeats (RRULE FREQ=DAILY or WEEKLY with INTERVAL, BYDAY,
+    UNTIL, COUNT, EXDATE). Other repeat types show only their first
+    occurrence. Events StudySync exported itself are not shown twice.
+  - Where to find each link (also in Help):
+    Google: calendar.google.com > Settings > the calendar under
+      "Settings for my calendars" > Integrate calendar > copy
+      "Secret address in iCal format".
+    Outlook: outlook.live.com (or outlook.office.com) > Settings >
+      Calendar > Shared calendars > Publish a calendar > choose the
+      calendar, "Can view all details", Publish > copy the ICS link.
+      Some JHU/work accounts disable publishing.
+    Apple: Calendar app > right-click the calendar > Share Settings >
+      Public Calendar > Copy Link. Or icloud.com/calendar > the share
+      icon next to the calendar > Public Calendar > copy the link.
+    Canvas: Canvas > Calendar > "Calendar Feed" (bottom right) >
+      copy the link.
+- Tests (dev only, not needed to use the extension): the tests/ folder
+  has parser, week-range, popup, and background tests. Run
+  "cd tests && npm install && npm test" (Node 18+).
 
 What's new in 1.5.0:
 - Delete all: after a confirmation that shows the count, removes every
@@ -102,7 +148,7 @@ due time and starts estimated minutes earlier.
 
 Demo script (~90 seconds):
 - Today: tonight's Calc HW #1 plan + 50/10 timer (Pause / Mark done)
-- Week: Thu–Sun from Canvas + Apple Calendar (Eastern)
+- Week: This week / Next week with your tasks and synced calendar events
 - Queue: priority scores (urgency-first until class ranks are set)
 - Mark done: short congratulations, Sunday stays open
 - Add task: save a task, then Add to Outlook, Google Calendar, or

@@ -1,7 +1,24 @@
+importScripts("ics.js");
+
 const TIMER_ALARM = "studysync";
 const EXPIRY_ALARM = "studysync-expiry";
+const SYNC_ALARM = "studysync-sync";
+const SYNC_PERIOD_MIN = 30;
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === "syncNow") {
+    syncAllFeeds()
+      .then((status) => sendResponse({ ok: true, status }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "calendarFeedsChanged") {
+    ensureSyncAlarm()
+      .then(() => syncAllFeeds())
+      .then((status) => sendResponse({ ok: true, status }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "arm") {
     chrome.alarms.clear(TIMER_ALARM);
     chrome.alarms.create(TIMER_ALARM, { delayInMinutes: Math.max(msg.seconds / 60, 0.05) });
@@ -25,9 +42,11 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 chrome.runtime.onInstalled.addListener(() => {
   sweepExpiredTasks().then(() => syncDueReminders());
+  ensureSyncAlarm();
 });
 chrome.runtime.onStartup.addListener(() => {
   sweepExpiredTasks().then(() => syncDueReminders());
+  ensureSyncAlarm().then(() => syncAllFeeds());
 });
 
 function taskExpiryMs(task) {
@@ -105,7 +124,112 @@ async function syncDueReminders() {
   await scheduleNextExpiry(Array.isArray(userTasks) ? userTasks : []);
 }
 
+/* ---------- read-only calendar feed sync ----------
+ * Feed URLs are private. They are never logged, and error text stored for the
+ * popup never contains a URL. */
+
+function userError(message) {
+  const e = new Error("sync");
+  e.userMessage = message;
+  return e;
+}
+
+async function ensureSyncAlarm() {
+  const { calendarFeeds = [] } = await chrome.storage.local.get("calendarFeeds");
+  const any = Array.isArray(calendarFeeds) && calendarFeeds.some((f) => f && f.url);
+  if (!any) {
+    await chrome.alarms.clear(SYNC_ALARM);
+    return;
+  }
+  const existing = await chrome.alarms.get(SYNC_ALARM);
+  if (!existing || existing.periodInMinutes !== SYNC_PERIOD_MIN) {
+    chrome.alarms.create(SYNC_ALARM, { delayInMinutes: SYNC_PERIOD_MIN, periodInMinutes: SYNC_PERIOD_MIN });
+  }
+}
+
+async function fetchFeed(feed, win) {
+  const norm = StudySyncICS.normalizeFeedUrl(feed.url);
+  if (!norm.ok) throw userError(norm.error);
+  if (chrome.permissions && chrome.permissions.contains) {
+    const granted = await chrome.permissions.contains({ origins: [norm.pattern] });
+    if (!granted) throw userError("Host permission not granted. Open Settings and click Save feeds again.");
+  }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  let res;
+  try {
+    res = await fetch(norm.url, { credentials: "omit", cache: "no-store", redirect: "follow", signal: ctl.signal });
+  } catch (e) {
+    throw userError(e && e.name === "AbortError" ? "Timed out." : "Network error.");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw userError("HTTP " + res.status);
+  const text = await res.text();
+  if (text.length > 8000000) throw userError("Calendar file is too large.");
+  if (!/BEGIN:VCALENDAR/i.test(text)) {
+    throw userError("That link didn't return an iCalendar (.ics) file. Check that you copied the ICS / secret link.");
+  }
+  const parsed = StudySyncICS.parseICS(text, {
+    windowStart: win.start.getTime(),
+    windowEnd: win.end.getTime(),
+    source: feed.source,
+    feedId: feed.id,
+  });
+  return parsed.events;
+}
+
+let syncing = null;
+
+function syncAllFeeds() {
+  if (!syncing) {
+    syncing = doSyncAllFeeds().finally(() => {
+      syncing = null;
+    });
+  }
+  return syncing;
+}
+
+async function doSyncAllFeeds() {
+  const stored = await chrome.storage.local.get(["calendarFeeds", "feedEvents", "feedStatus"]);
+  const feeds = (Array.isArray(stored.calendarFeeds) ? stored.calendarFeeds : []).filter((f) => f && f.id && f.url);
+  const oldEvents = stored.feedEvents && typeof stored.feedEvents === "object" ? stored.feedEvents : {};
+  const oldStatus = stored.feedStatus && typeof stored.feedStatus === "object" ? stored.feedStatus : {};
+  const win = StudySyncICS.weekRanges(new Date()).window;
+  const nextEvents = {};
+  const nextStatus = {};
+  for (const feed of feeds) {
+    const status = {
+      lastSync: Date.now(),
+      ok: false,
+      error: "",
+      count: 0,
+      lastOk: (oldStatus[feed.id] && oldStatus[feed.id].lastOk) || 0,
+    };
+    try {
+      const events = await fetchFeed(feed, win);
+      nextEvents[feed.id] = events;
+      status.ok = true;
+      status.count = events.length;
+      status.lastOk = status.lastSync;
+    } catch (e) {
+      status.error = e && e.userMessage ? e.userMessage : "Sync failed.";
+      if (oldEvents[feed.id]) {
+        nextEvents[feed.id] = oldEvents[feed.id];
+        status.count = oldEvents[feed.id].length;
+      }
+    }
+    nextStatus[feed.id] = status;
+  }
+  await chrome.storage.local.set({ feedEvents: nextEvents, feedStatus: nextStatus });
+  return nextStatus;
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === SYNC_ALARM) {
+    await syncAllFeeds();
+    return;
+  }
   if (alarm.name === EXPIRY_ALARM) {
     await sweepExpiredTasks();
     await syncDueReminders();

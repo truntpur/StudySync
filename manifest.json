@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "StudySync",
-  "version": "1.5.0",
-  "description": "Pull classes and due dates, then run a prioritized study plan with a pausable timer. Add your own tasks, export or import an .ics calendar, and send events to Outlook, Google Calendar, or Apple Calendar.",
+  "version": "1.6.0",
+  "description": "Pull classes and due dates, then run a prioritized study plan with a pausable timer. Add your own tasks, export or import an .ics calendar, and send events to Outlook, Google Calendar, or Apple Calendar. See this week and next week, including events synced read-only from your calendars' private ICS links.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "StudySync",
@@ -18,5 +18,13 @@
     "128": "icons/128.png"
   },
   "background": { "service_worker": "background.js" },
-  "permissions": ["storage", "alarms", "notifications"]
+  "permissions": ["storage", "alarms", "notifications"],
+  "optional_host_permissions": [
+    "https://calendar.google.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.office.com/*",
+    "https://*.icloud.com/*",
+    "https://jhu.instructure.com/*"
+  ]
 }

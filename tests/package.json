@@ -1,0 +1,9 @@
+{
+  "name": "studysync-tests",
+  "private": true,
+  "description": "Dev-only tests for the StudySync extension (not shipped).",
+  "scripts": {
+    "test": "TZ=America/New_York node test-ics.js && TZ=America/New_York node test-background.js && TZ=America/New_York node test-v16.js && TZ=America/New_York node test-v15.js && TZ=America/New_York node test-export-import.js && TZ=America/New_York node test-delete-after-done.js"
+  },
+  "devDependencies": { "jsdom": "^25.0.1" }
+}

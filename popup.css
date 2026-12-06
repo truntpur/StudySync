@@ -175,3 +175,35 @@ footer {
 .help-body p { color: var(--mute); font-size: 11px; margin: 0 0 8px; line-height: 1.45; }
 .help-body p:last-child { margin-bottom: 0; }
 .danger-btn { background: #3a1f22; color: #ffc9c2; border: 1px solid #6b3330; }
+
+/* v1.6.0: week toggle, synced events, calendar sync settings */
+.week-toggle { display: flex; gap: 6px; margin-bottom: 6px; }
+.week-toggle button { flex: 1; font-size: 12px; }
+.week-toggle button.on { background: var(--accent); color: #082226; }
+.day.today { border-color: var(--accent); }
+.day.past { opacity: 0.6; }
+.day h3 .today-pill { font-size: 9px; font-weight: 700; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #1a3f4a; color: var(--accent); }
+.day .ev-row { display: flex; gap: 6px; align-items: baseline; color: var(--mute); font-size: 12px; margin: 3px 0; }
+.day .ev-row .when { flex: 0 0 auto; min-width: 74px; font-size: 11px; }
+.day .ev-row .what { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.day .ev-row.task .what { color: var(--accent); }
+.day .ev-empty { color: var(--mute); font-size: 11px; opacity: 0.7; }
+.src { font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px; flex: 0 0 auto; background: #24332c; color: #b7d7c4; }
+.src-google { background: #1f3350; color: #a9c8ff; }
+.src-outlook { background: #1b3a52; color: #8fd0ff; }
+.src-apple { background: #33333a; color: #e4e4ea; }
+.src-canvas { background: #3a1f22; color: #ffc9c2; }
+.agenda.events-list li { grid-template-columns: 74px 1fr auto; }
+.agenda.events-list li.past { opacity: 0.55; }
+.agenda.events-list .loc { color: var(--mute); font-size: 11px; display: block; }
+.feed-rows { display: grid; gap: 8px; margin: 8px 0; }
+.feed-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: grid; gap: 4px; }
+.feed-row .feed-line { display: flex; gap: 4px; }
+.feed-row select, .feed-row input[type="text"], .feed-row input[type="password"] {
+  background: #0f1d24; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; font-size: 11px; min-width: 0;
+}
+.feed-row .feed-label { flex: 1; }
+.feed-row .feed-url { width: 100%; }
+.feed-row .feed-status { font-size: 10px; color: var(--mute); }
+.feed-row .feed-status.err { color: #ffc9c2; }
+.show-links { display: block; font-size: 11px; color: var(--mute); margin: 4px 0; }

@@ -15,12 +15,6 @@ const agenda = [
   { id: "demo-agenda-calc-2", t: "9:10–10:00", name: "Calc HW #1 session 2", tag: "study" },
   { id: "demo-agenda-wrap", t: "10:10–11:00", name: "Wrap + submit", tag: "due" },
 ];
-const week = [
-  { d: "Thu Sep 3", items: ["Build Night until 8", "Calc HW #1 · 11:59pm"] },
-  { d: "Fri Sep 4", items: ["Physics 8:00 Bloomberg 464", "JAVA 10:00 Shaffer 303", "Calc 12:00 Shaffer 3", "Start Physics HW 01"] },
-  { d: "Sat Sep 5", items: ["Lofting the bed 9:15", "JAVA Pilot 12:00 (overlaps FLI 12–2)", "Boyi's ice cream 4:00", "Calc HW #2 evening"] },
-  { d: "Sun Sep 6", items: ["Kept open · 3+ hour weekend block"] },
-];
 const queue = [
   { id: "demo-queue-1", n: 1, name: "Calc HW #1", cls: "Calc III", due: "Tonight 11:59", score: "0.70" },
   { id: "demo-queue-2", n: 2, name: "Calc HW #2 §1.2", cls: "Calc III", due: "Sat 11:59", score: "0.65" },
@@ -506,10 +500,339 @@ function renderAgenda() {
   }
 }
 
+/* ---------- read-only calendar sync: state, Today events, Week view ---------- */
+
+const ICSX = globalThis.StudySyncICS;
+const SOURCE_LABELS_CAL = { google: "Google", outlook: "Outlook", apple: "Apple", canvas: "Canvas" };
+let calendarFeeds = [];
+let feedEvents = {};
+let feedStatus = {};
+let feedDraft = [];
+let weekView = "this"; // this | next
+
+function newFeedId() {
+  return "feed-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+async function loadFeeds() {
+  const data = await chrome.storage.local.get(["calendarFeeds", "feedEvents", "feedStatus"]);
+  applyFeedData(data);
+}
+
+function applyFeedData(data) {
+  calendarFeeds = Array.isArray(data.calendarFeeds) ? data.calendarFeeds.filter((f) => f && f.id) : [];
+  feedEvents = data.feedEvents && typeof data.feedEvents === "object" ? data.feedEvents : {};
+  feedStatus = data.feedStatus && typeof data.feedStatus === "object" ? data.feedStatus : {};
+}
+
+function fmtLocalTime(ms) {
+  return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+function fmtLocalDay(d) {
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+function fmtLocalClock(ms) {
+  return new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/* Synced events from feeds that still exist, minus copies of StudySync's own tasks. */
+function syncedEvents() {
+  const srcById = {};
+  calendarFeeds.forEach((f) => { srcById[f.id] = f.source; });
+  const mine = [];
+  for (const t of userTasks) {
+    const win = eventWindow(t);
+    if (win) mine.push({ titles: [eventTitle(t), t.title], start: win.start.getTime() });
+  }
+  const out = [];
+  for (const id of Object.keys(feedEvents)) {
+    if (!srcById[id] || !Array.isArray(feedEvents[id])) continue;
+    for (const ev of feedEvents[id]) {
+      if (!ev || !Number.isFinite(ev.start)) continue;
+      if (ICSX.isStudySyncUid(ev.uid)) continue;
+      if (mine.some((m) => m.titles.includes(ev.title) && Math.abs(m.start - ev.start) <= 60000)) continue;
+      out.push({ ...ev, source: srcById[id] });
+    }
+  }
+  out.sort((a, b) => a.start - b.start || String(a.title).localeCompare(String(b.title)));
+  return out;
+}
+
+function srcBadge(source) {
+  const key = SOURCE_LABELS_CAL[source] ? source : "other";
+  return `<span class="src src-${esc(key)}">${esc(SOURCE_LABELS_CAL[source] || "Calendar")}</span>`;
+}
+
+function renderTodayEvents() {
+  const wrap = $("todayEventsWrap");
+  if (!wrap) return;
+  const now = Date.now();
+  const todayKey = ICSX.dayKey(new Date());
+  const list = syncedEvents().filter((ev) => ICSX.eventDayKeys(ev).includes(todayKey));
+  list.sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.start - b.start);
+  wrap.classList.toggle("hidden", !list.length);
+  $("todayEvents").innerHTML = list.map((ev) => {
+    const startsToday = ICSX.dayKey(new Date(ev.start)) === todayKey;
+    const when = ev.allDay ? "All day" : startsToday ? fmtLocalTime(ev.start) : "Continues";
+    const past = !ev.allDay && ev.end <= now ? " past" : "";
+    const loc = ev.location ? `<span class="loc">${esc(ev.location)}</span>` : "";
+    return `<li class="cal-event${past}"><span class="t">${esc(when)}</span><span>${esc(ev.title)}${loc}</span><span class="row-end">${srcBadge(ev.source)}</span></li>`;
+  }).join("");
+}
+
+function weekEntries(range) {
+  const keys = new Set(range.days.map((d) => ICSX.dayKey(d)));
+  const byDay = {};
+  keys.forEach((k) => { byDay[k] = []; });
+  const push = (key, entry) => { if (byDay[key]) byDay[key].push(entry); };
+  for (const ev of syncedEvents()) {
+    const startKey = ICSX.dayKey(new Date(ev.start));
+    for (const key of ICSX.eventDayKeys(ev)) {
+      if (!byDay[key]) continue;
+      const first = key === startKey;
+      push(key, {
+        order: ev.allDay || !first ? -1 : ev.start,
+        when: ev.allDay ? "All day" : first ? fmtLocalTime(ev.start) : "Continues",
+        what: ev.title + (ev.location && first ? ` · ${ev.location}` : ""),
+        source: ev.source,
+        task: false,
+      });
+    }
+  }
+  for (const t of userTasks) {
+    if (t.done) continue;
+    if (t.studyStart) {
+      const win = eventWindow(t);
+      if (win) {
+        push(ICSX.dayKey(win.start), {
+          order: win.start.getTime(),
+          when: `${fmtLocalTime(win.start.getTime())}–${fmtLocalTime(win.end.getTime())}`,
+          what: `Study: ${t.title}`,
+          task: true,
+        });
+      }
+    }
+    if (t.due) {
+      const due = parseLocal(t.due);
+      if (due) {
+        push(ICSX.dayKey(due), {
+          order: due.getTime(),
+          when: `Due ${fmtLocalTime(due.getTime())}`,
+          what: t.title,
+          task: true,
+        });
+      }
+    }
+  }
+  Object.keys(byDay).forEach((k) => byDay[k].sort((a, b) => a.order - b.order));
+  return byDay;
+}
+
 function renderWeek() {
-  $("weekList").innerHTML = week.map((d) =>
-    `<div class="day"><h3>${esc(d.d)}</h3>${d.items.map((i) => `<p>${esc(i)}</p>`).join("")}</div>`
-  ).join("");
+  const R = ICSX.weekRanges(new Date());
+  const range = weekView === "next" ? R.nextWeek : R.thisWeek;
+  const byDay = weekEntries(range);
+  const todayKey = ICSX.dayKey(R.today);
+  $("weekRange").textContent = `${weekView === "next" ? "Next week" : "This week"} · ${fmtLocalDay(range.days[0])} – ${fmtLocalDay(range.days[6])}`;
+  $("weekThisBtn").classList.toggle("on", weekView !== "next");
+  $("weekNextBtn").classList.toggle("on", weekView === "next");
+  const total = range.days.reduce((n, d) => n + byDay[ICSX.dayKey(d)].length, 0);
+  const emptyHint = total
+    ? ""
+    : `<p class="empty-state">Nothing scheduled${weekView === "next" ? " next week" : " this week"}. Add a task, or connect a calendar with the gear icon.</p>`;
+  $("weekList").innerHTML = emptyHint + range.days.map((d) => {
+    const key = ICSX.dayKey(d);
+    const isToday = key === todayKey;
+    const past = key < todayKey;
+    const rows = byDay[key].map((e) =>
+      `<div class="ev-row${e.task ? " task" : ""}"><span class="when">${esc(e.when)}</span><span class="what">${esc(e.what)}</span>${e.source ? srcBadge(e.source) : ""}</div>`
+    ).join("") || `<p class="ev-empty">Nothing scheduled</p>`;
+    return `<div class="day${isToday ? " today" : ""}${past ? " past" : ""}" data-day="${esc(key)}"><h3>${esc(fmtLocalDay(d))}${isToday ? '<span class="today-pill">Today</span>' : ""}</h3>${rows}</div>`;
+  }).join("");
+}
+
+function renderCalendarViews() {
+  renderWeek();
+  renderTodayEvents();
+}
+
+/* ---------- Calendar sync settings ---------- */
+
+function guessSource(host) {
+  if (host === "calendar.google.com") return "google";
+  if (host.startsWith("outlook.")) return "outlook";
+  if (host === "icloud.com" || host.endsWith(".icloud.com")) return "apple";
+  if (host.endsWith("instructure.com")) return "canvas";
+  return null;
+}
+
+function readDraftFromDom() {
+  const rows = document.querySelectorAll("#feedRows .feed-row");
+  if (!rows.length && !feedDraft.length) return;
+  feedDraft = Array.from(rows).map((row) => ({
+    id: row.dataset.id,
+    source: row.querySelector(".feed-source").value,
+    label: row.querySelector(".feed-label").value,
+    url: row.querySelector(".feed-url").value,
+  }));
+}
+
+function feedStatusText(id) {
+  const st = feedStatus[id];
+  if (!st) return { text: "Not synced yet.", err: false };
+  if (st.ok) return { text: `Synced ${fmtLocalClock(st.lastSync)} · ${st.count} event${st.count === 1 ? "" : "s"} in the next 2 weeks`, err: false };
+  const good = st.lastOk ? ` Showing events from ${fmtLocalClock(st.lastOk)}.` : "";
+  return { text: `Error: ${st.error || "sync failed"}.${good}`, err: true };
+}
+
+function renderFeedRows() {
+  const box = $("feedRows");
+  const show = $("showLinks").checked;
+  box.innerHTML = feedDraft.map((f) => `
+    <div class="feed-row" data-id="${esc(f.id)}">
+      <div class="feed-line">
+        <select class="feed-source" aria-label="Calendar type">${Object.keys(SOURCE_LABELS_CAL).map((k) => `<option value="${k}">${SOURCE_LABELS_CAL[k]}</option>`).join("")}</select>
+        <input type="text" class="feed-label" maxlength="40" placeholder="Label" aria-label="Label" />
+        <button type="button" class="ghost feed-remove" title="Remove this calendar" aria-label="Remove this calendar">×</button>
+      </div>
+      <input type="${show ? "text" : "password"}" class="feed-url" placeholder="https://… or webcal://…" aria-label="Private calendar link" autocomplete="off" spellcheck="false" />
+      <div class="feed-status"></div>
+    </div>`).join("");
+  box.querySelectorAll(".feed-row").forEach((row, i) => {
+    const f = feedDraft[i];
+    row.querySelector(".feed-source").value = f.source;
+    row.querySelector(".feed-label").value = f.label || "";
+    row.querySelector(".feed-url").value = f.url || "";
+  });
+  updateFeedStatusLines();
+}
+
+function updateFeedStatusLines() {
+  document.querySelectorAll("#feedRows .feed-row").forEach((row) => {
+    const s = feedStatusText(row.dataset.id);
+    const el = row.querySelector(".feed-status");
+    el.textContent = s.text;
+    el.classList.toggle("err", s.err);
+  });
+  renderSyncSummary();
+}
+
+function renderSyncSummary() {
+  const el = $("syncSummary");
+  if (!el) return;
+  if (!calendarFeeds.length) {
+    el.textContent = "No calendars connected yet.";
+    return;
+  }
+  const sts = calendarFeeds.map((f) => feedStatus[f.id]).filter(Boolean);
+  if (!sts.length) {
+    el.textContent = "Not synced yet.";
+    return;
+  }
+  const last = Math.max(...sts.map((s) => s.lastSync || 0));
+  const bad = sts.filter((s) => !s.ok).length;
+  el.textContent = `Last sync ${fmtLocalClock(last)} · ${sts.length - bad} OK${bad ? `, ${bad} with errors` : ""}. Auto-sync about every 30 minutes.`;
+}
+
+function showFeedError(msg) {
+  const el = $("feedError");
+  el.textContent = msg || "";
+  el.classList.toggle("hidden", !msg);
+}
+
+function toggleSettings(open) {
+  const panel = $("settingsPanel");
+  if (!panel) return;
+  const show = open == null ? panel.classList.contains("hidden") : open;
+  panel.classList.toggle("hidden", !show);
+  if (show) {
+    feedDraft = calendarFeeds.length
+      ? calendarFeeds.map((f) => ({ id: f.id, source: f.source, label: f.label || "", url: f.url || "" }))
+      : [{ id: newFeedId(), source: "google", label: "", url: "" }];
+    showFeedError("");
+    renderFeedRows();
+  }
+}
+
+function onSaveFeeds() {
+  readDraftFromDom();
+  const rows = feedDraft.filter((r) => String(r.url || "").trim());
+  const patterns = new Set();
+  const clean = [];
+  for (let i = 0; i < rows.length; i++) {
+    const n = ICSX.normalizeFeedUrl(rows[i].url);
+    if (!n.ok) {
+      showFeedError(`Calendar ${i + 1}: ${n.error}`);
+      return;
+    }
+    patterns.add(n.pattern);
+    clean.push({
+      id: rows[i].id || newFeedId(),
+      source: SOURCE_LABELS_CAL[rows[i].source] ? rows[i].source : (guessSource(n.host) || "google"),
+      label: (String(rows[i].label || "").trim() || SOURCE_LABELS_CAL[rows[i].source] || "Calendar").slice(0, 40),
+      url: n.url,
+    });
+  }
+  showFeedError("");
+  // Must be requested straight from the click so the browser accepts it as a user gesture.
+  let permission = Promise.resolve(true);
+  if (patterns.size && chrome.permissions && chrome.permissions.request) {
+    permission = Promise.resolve(chrome.permissions.request({ origins: [...patterns] })).catch(() => false);
+  }
+  return permission.then((granted) => finishSaveFeeds(clean, granted));
+}
+
+async function finishSaveFeeds(clean, granted) {
+  $("saveFeedsBtn").disabled = true;
+  try {
+    await chrome.storage.local.set({ calendarFeeds: clean });
+    calendarFeeds = clean;
+    feedDraft = clean.map((f) => ({ id: f.id, source: f.source, label: f.label, url: f.url }));
+    $("syncSummary").textContent = clean.length ? "Syncing…" : "No calendars connected yet.";
+    try {
+      await chrome.runtime.sendMessage({ type: "calendarFeedsChanged" });
+    } catch (e) { /* background will retry on its next alarm */ }
+    await loadFeeds();
+    renderFeedRows();
+    renderCalendarViews();
+    if (!granted) {
+      showFeedError("Browser permission was not granted, so syncing is blocked. Click Save & sync again and choose Allow.");
+    }
+  } finally {
+    $("saveFeedsBtn").disabled = false;
+  }
+}
+
+async function onSyncNow() {
+  const btn = $("syncNowBtn");
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "Syncing…";
+  try {
+    if (!calendarFeeds.length) {
+      $("syncSummary").textContent = "Add and save a calendar link first.";
+      return;
+    }
+    try {
+      await chrome.runtime.sendMessage({ type: "syncNow" });
+    } catch (e) {
+      $("syncSummary").textContent = "Could not reach the background sync. Reload the extension and try again.";
+      return;
+    }
+    await loadFeeds();
+    updateFeedStatusLines();
+    renderCalendarViews();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function setWeekView(v) {
+  weekView = v === "next" ? "next" : "this";
+  renderWeek();
 }
 
 function renderQueue() {
@@ -663,6 +986,7 @@ async function persistTasks() {
   }
   chrome.runtime.sendMessage({ type: "syncDueReminders" });
   renderAgenda();
+  renderCalendarViews();
   renderQueue();
   updateRestoreLink();
   if (mode === "idle") {
@@ -1295,6 +1619,39 @@ $("addTaskBtn").addEventListener("click", () => {
 $("deleteAllBtn").addEventListener("click", onDeleteAll);
 $("helpBtn").addEventListener("click", () => toggleHelp());
 $("closeHelpBtn").addEventListener("click", () => toggleHelp(false));
+$("settingsBtn").addEventListener("click", () => toggleSettings());
+$("closeSettingsBtn").addEventListener("click", () => toggleSettings(false));
+$("addFeedBtn").addEventListener("click", () => {
+  readDraftFromDom();
+  feedDraft.push({ id: newFeedId(), source: "google", label: "", url: "" });
+  renderFeedRows();
+});
+$("saveFeedsBtn").addEventListener("click", onSaveFeeds);
+$("syncNowBtn").addEventListener("click", onSyncNow);
+$("showLinks").addEventListener("change", () => {
+  document.querySelectorAll("#feedRows .feed-url").forEach((i) => { i.type = $("showLinks").checked ? "text" : "password"; });
+});
+$("feedRows").addEventListener("click", (ev) => {
+  const rm = ev.target.closest(".feed-remove");
+  if (!rm) return;
+  readDraftFromDom();
+  const id = rm.closest(".feed-row").dataset.id;
+  feedDraft = feedDraft.filter((r) => r.id !== id);
+  if (!feedDraft.length) feedDraft.push({ id: newFeedId(), source: "google", label: "", url: "" });
+  renderFeedRows();
+});
+$("feedRows").addEventListener("input", (ev) => {
+  if (!ev.target.classList.contains("feed-url")) return;
+  const n = ICSX.normalizeFeedUrl(ev.target.value);
+  if (!n.ok || !guessSource(n.host)) return;
+  const row = ev.target.closest(".feed-row");
+  row.querySelector(".feed-source").value = guessSource(n.host);
+  const label = row.querySelector(".feed-label");
+  if (!label.value.trim()) label.value = SOURCE_LABELS_CAL[guessSource(n.host)];
+});
+document.querySelectorAll(".week-toggle button").forEach((b) => {
+  b.addEventListener("click", () => setWeekView(b.dataset.week));
+});
 $("cancelTaskBtn").addEventListener("click", closeForm);
 $("addTaskForm").addEventListener("submit", onSaveTask);
 $("exportAppleBtn").addEventListener("click", () => exportTo("apple"));
@@ -1342,6 +1699,7 @@ setInterval(paint, 1000);
 tick = setInterval(onTick, 1000);
 function applyLoadedPlan() {
   renderAgenda();
+  renderCalendarViews();
   renderQueue();
   updateRestoreLink();
   if (!activeTaskId || !taskStillOnPlan(activeTaskId) || isTaskDone(activeTaskId)) {
@@ -1353,17 +1711,28 @@ function applyLoadedPlan() {
   refreshDateMins();
 }
 
-loadTasks().then(async () => {
+Promise.all([loadTasks(), loadFeeds()]).then(async () => {
   await sweepExpiredTasks();
   applyLoadedPlan();
+  renderSyncSummary();
 });
 
 setInterval(() => {
   sweepExpiredTasks();
   refreshDateMins();
+  renderCalendarViews();
 }, 15000);
 
 if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.calendarFeeds || changes.feedEvents || changes.feedStatus)) {
+      const cur = { calendarFeeds, feedEvents, feedStatus };
+      for (const k of ["calendarFeeds", "feedEvents", "feedStatus"]) if (changes[k]) cur[k] = changes[k].newValue;
+      applyFeedData(cur);
+      renderCalendarViews();
+      updateFeedStatusLines();
+    }
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || writingStorage || !changes.userTasks) return;
     const next = changes.userTasks.newValue;

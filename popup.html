@@ -16,6 +16,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <button type="button" id="settingsBtn" class="help-btn" aria-label="Calendar sync settings" title="Calendar sync settings">&#9881;</button>
       <button type="button" id="helpBtn" class="help-btn" aria-label="Help" title="Help">?</button>
       <div class="due-chip" id="dueChip">Calc HW #1 · 11:59pm</div>
     </div>
@@ -34,8 +35,30 @@
       <p><strong>Export to Apple, Outlook, or Google.</strong> Each button downloads an .ics of every dated task and marks them as sent. Apple: open or double-click the file. Outlook: the calendar home opens (a direct upload link could not be verified) — click Add calendar, then Upload from file, and choose the .ics. Use the JHU/work link for outlook.office.com. Google: the Import/Export page opens — choose the file and click Import.</p>
       <p><strong>Import .ics.</strong> Choose a StudySync export to load tasks back in. Events already present (same UID) and events in the past are skipped, and you’ll see those counts.</p>
       <p><strong>Auto-expiry.</strong> A saved task is removed automatically when its due time passes, or when its study block ends if it has no due time. Demo tasks are not auto-removed. Copies already on your calendars are left in place; remove those there if you want them gone.</p>
+      <p><strong>Calendar sync (gear icon).</strong> Shows your Google, Outlook, Apple, and Canvas events in Today and Week. It is read-only and needs no sign-in: paste each calendar’s private ICS link, click Save &amp; sync, and allow the one-time browser permission. StudySync checks again about every 30 minutes, or press Sync now. New events show up after the next sync; deleted ones disappear. Events StudySync exported itself are not duplicated.</p>
+      <p><strong>Google link.</strong> calendar.google.com, then Settings (gear), then your calendar under “Settings for my calendars”, then Integrate calendar, then copy “Secret address in iCal format”.</p>
+      <p><strong>Outlook link.</strong> outlook.live.com (or outlook.office.com): Settings (gear), Calendar, Shared calendars, Publish a calendar. Choose the calendar and “Can view all details”, click Publish, then copy the <em>ICS</em> link. (Some JHU/work accounts disable publishing.)</p>
+      <p><strong>Apple link.</strong> Calendar app: right-click the calendar, Share Settings, check Public Calendar, then Copy Link (webcal:// links are fine). Or on icloud.com/calendar click the share icon next to the calendar, enable Public Calendar, and copy the link. Anyone with the link can see it, so treat it like a password.</p>
+      <p><strong>Canvas link.</strong> Canvas, Calendar, then “Calendar Feed” at the bottom right, and copy the link (jhu.instructure.com/feeds/calendars/…ics).</p>
       <p><strong>Reload the extension.</strong> Open chrome://extensions or edge://extensions, turn on Developer mode, and click Reload on the StudySync card. Then open the popup again.</p>
     </div>
+  </aside>
+
+  <aside id="settingsPanel" class="help-panel hidden">
+    <div class="help-top">
+      <h3>Calendar sync (read-only)</h3>
+      <button type="button" id="closeSettingsBtn" class="ghost">Close</button>
+    </div>
+    <p class="fine tight">Paste a private calendar link (ICS) for each calendar you want shown in Today and Week. Links are stored only in this browser. Nothing is written back to your calendars. See Help for where to find each link.</p>
+    <div id="feedRows" class="feed-rows"></div>
+    <label class="show-links"><input type="checkbox" id="showLinks" /> Show links</label>
+    <p class="form-error hidden" id="feedError"></p>
+    <div class="form-actions">
+      <button type="button" id="addFeedBtn" class="ghost">+ Add calendar</button>
+      <button type="button" id="saveFeedsBtn" class="primary">Save &amp; sync</button>
+      <button type="button" id="syncNowBtn" class="ghost">Sync now</button>
+    </div>
+    <p class="fine tight" id="syncSummary"></p>
   </aside>
 
   <nav class="tabs" role="tablist">
@@ -145,10 +168,19 @@
     </div>
 
     <ol class="agenda" id="agenda"></ol>
+    <div id="todayEventsWrap" class="hidden">
+      <p class="user-heading">Today on your calendars</p>
+      <ol class="agenda events-list" id="todayEvents"></ol>
+    </div>
     <p class="empty-state hidden" id="todayEmpty">No tasks on the plan. Add one, or restore the demo tasks.</p>
   </section>
 
   <section id="week" class="panel">
+    <div class="week-toggle" role="group" aria-label="Week">
+      <button type="button" id="weekThisBtn" class="ghost on" data-week="this">This week</button>
+      <button type="button" id="weekNextBtn" class="ghost" data-week="next">Next week</button>
+    </div>
+    <p class="fine tight" id="weekRange"></p>
     <div id="weekList" class="week"></div>
   </section>
 
@@ -162,6 +194,7 @@
     <span>Canvas + Outlook + Google + Apple Calendar</span>
     <span id="clockNow"></span>
   </footer>
+  <script src="ics.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
